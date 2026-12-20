@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Haarsha Studio OS</title>
+<meta name="claude:search" content="Haarsha Studio OS, an internal operating system for an architecture and interior design studio. It brings an overview dashboard, client CRM with a lead pipeline, project tracker with project workspaces, calendar, tasks, marketing and portfolio, finance and invoicing, documents and contract templates, reports and team management into one app. Warm white and stone palette with charcoal type, like a private studio management tool or architecture firm CRM.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%231c1b18'/%3E%3Cpath d='M20 16v32M44 16v32M20 32h24' stroke='%23c4a074' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="photo.css">
+<link rel="stylesheet" href="assistant.css">
+<link rel="stylesheet" href="live.css">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="shell" id="shell">
+  <aside class="side" id="side" aria-label="Main navigation">
+    <div class="brand"><span class="mark">HAARSHA</span><span class="sub">Studio OS · Bengaluru</span></div>
+    <nav id="nav"></nav>
+    <div class="sidefoot"><button class="me" id="sideme" aria-label="Profile and workspace"></button><button class="collapse" id="collapse" aria-label="Collapse sidebar"><span class="ic" data-i="chev"></span><span class="lbl">Collapse menu</span></button></div>
+  </aside>
+  <div class="mainwrap">
+    <header class="topbar">
+      <button class="iconbtn mobnav" id="mobnav" aria-label="Open menu"><span class="ic" data-i="menu"></span></button>
+      <div class="search"><span class="ic" data-i="search"></span><input id="gsearch" type="search" placeholder="Search clients, projects, tasks, documents" aria-label="Global search" autocomplete="off"><div class="sres" id="sres" hidden></div></div>
+      <div class="tbtns">
+        <a class="btn g acbtn" id="acbtn" href="#actions" hidden></a>
+        <div class="qc"><button class="btn" id="qcbtn" aria-haspopup="true" aria-expanded="false"><span class="ic" data-i="plus"></span><span class="lbl">New</span></button><div class="menu" id="qcmenu" hidden></div></div>
+        <a class="iconbtn" href="#calendar" aria-label="Calendar"><span class="ic" data-i="cal"></span></a>
+        <div class="qc"><button class="iconbtn" id="nbtn" aria-label="Notifications"><span class="ic" data-i="bell"></span><span class="badge" id="nbadge" hidden></span></button><div class="menu npanel" id="npanel" hidden></div></div>
+        <div class="qc"><button class="avbtn" id="pbtn" aria-label="Profile and workspace"></button><div class="menu" id="pmenu" hidden></div></div>
+      </div>
+    </header>
+    <div class="demobar" id="demobar"><span><b>Demo workspace.</b> Clients, people, active projects and amounts are sample records. Brick Veil, Attavar Residence and Studio Luxe are from haarshaarchitects.com.</span><button id="demox" aria-label="Hide this notice">Hide</button></div>
+    <main id="main" tabindex="-1"><p class="muted" style="padding:40px">Loading Studio OS…</p></main>
+  </div>
+</div>
+<div id="splash" aria-hidden="true"><div><span class="mark">HAARSHA</span><span class="sub">Studio OS</span><i></i></div></div>
+<div id="layer"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="loadbar" aria-hidden="true"></div>
+<script src="config.js"></script>
+<script src="live.js"></script>
+</body>
+</html>

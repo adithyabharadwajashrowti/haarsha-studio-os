@@ -1,0 +1,336 @@
+"""Import the studio's filled-in Excel workbook into Studio OS.
+
+Usage:
+  python import_studio.py "Studio OS - data templates.xlsx"            # check only: prints problems, writes import-report.txt
+  python import_studio.py data.xlsx --out records.json                  # also writes the records as JSON
+  python import_studio.py data.xlsx --push                              # writes to Supabase (needs env vars below)
+  python import_studio.py --pc desktime-export.csv --push               # office PC usage from a monitoring tool export
+
+Environment for --push:
+  SUPABASE_URL=https://xxxx.supabase.co
+  SUPABASE_SERVICE_KEY=<service_role key from Project settings -> API>   (keep this secret; never put it in the website)
+
+Record ids are built from the codes in the sheets (project code, invoice number, team ID...), so running the
+import again updates the same records instead of creating duplicates.
+"""
+import argparse, csv, datetime as dt, json, os, re, sys, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sheets import SHEETS, FIRST_DATA_ROW, STAGES, ROLES, CATS, CONTACT_CATS, TASK_STATUS, PRI, TASK_CATS, INCOME_CATS, EXP_CATS, DISC, CH_STEPS
+
+DEFAULT_STAGES = STAGES[:-1]   # without 'On Hold'
+COLORS = ['#9a5b3d', '#57735c', '#4f6f8c', '#b07a3a', '#6d5b8c', '#3f7f7a', '#7a6a55', '#a0506a', '#5c6670', '#8a6a45']
+
+
+class Report:
+    def __init__(self): self.errors, self.warnings = [], []
+    def err(self, sheet, row, msg): self.errors.append(f'{sheet}, row {row}: {msg}')
+    def warn(self, sheet, row, msg): self.warnings.append(f'{sheet}, row {row}: {msg}')
+
+
+def slug(s):
+    return re.sub(r'[^a-z0-9]+', '-', str(s).strip().lower()).strip('-')
+
+
+def as_text(v):
+    if v is None: return ''
+    if isinstance(v, float) and v.is_integer(): v = int(v)
+    return str(v).strip()
+
+
+def as_date(v):
+    if v in (None, ''): return ''
+    if isinstance(v, dt.datetime): return v.date().isoformat()
+    if isinstance(v, dt.date): return v.isoformat()
+    if isinstance(v, (int, float)) and 20000 < v < 80000:   # Excel serial number
+        return (dt.date(1899, 12, 30) + dt.timedelta(days=int(v))).isoformat()
+    s = str(v).strip()
+    for f in ('%Y-%m-%d', '%d/%m/%Y', '%d-%m-%Y', '%d.%m.%Y', '%d/%m/%y', '%d-%b-%Y', '%d %b %Y', '%d %B %Y', '%b %d, %Y'):
+        try: return dt.datetime.strptime(s, f).date().isoformat()
+        except ValueError: pass
+    raise ValueError(f'"{s}" is not a date I can read')
+
+
+def as_num(v):
+    """Accepts 2880000, '28,80,000', '₹28.8 L', '1.2 Cr', '45%'."""
+    if v in (None, ''): return 0
+    if isinstance(v, (int, float)): return float(v)
+    s = str(v).strip().replace('₹', '').replace('Rs.', '').replace('Rs', '').replace(',', '').replace('%', '').strip()
+    m = re.fullmatch(r'(-?[\d.]+)\s*(l|lakh|lakhs|lac|cr|crore|crores|k)?', s, re.I)
+    if not m: raise ValueError(f'"{v}" is not a number I can read')
+    n = float(m.group(1)); u = (m.group(2) or '').lower()
+    return n * (100000 if u in ('l', 'lakh', 'lakhs', 'lac') else 10000000 if u.startswith('cr') else 1000 if u == 'k' else 1)
+
+
+def pick(v, options):
+    s = as_text(v)
+    if not s: return ''
+    for o in options:
+        if o.lower() == s.lower(): return o
+    for o in options:   # forgiving: 'construction' -> 'Construction / Site Execution'
+        if s.lower() in o.lower(): return o
+    raise ValueError(f'"{s}" is not one of: {", ".join(options)}')
+
+
+def yn(v):
+    return as_text(v).lower() in ('yes', 'y', 'true', '1', 'done', 'paid', 'sent')
+
+
+def read_workbook(path, rep):
+    from openpyxl import load_workbook
+    wb = load_workbook(path, data_only=True)
+    out = {}
+    for name, cols in SHEETS:
+        if name not in wb.sheetnames: rep.warn(name, '-', 'sheet missing, skipped'); out[name] = []; continue
+        ws = wb[name]; heads = [as_text(c.value) for c in ws[1]]
+        idx = {}
+        for h, *_ in cols:
+            if h in heads: idx[h] = heads.index(h)
+            else: rep.warn(name, 1, f'column "{h}" not found')
+        rows = []
+        for r_i, row in enumerate(ws.iter_rows(min_row=FIRST_DATA_ROW, values_only=True), FIRST_DATA_ROW):
+            rec = {h: (row[i] if i < len(row) else None) for h, i in idx.items()}
+            if all(v in (None, '') for v in rec.values()): continue
+            rec['_row'] = r_i; rows.append(rec)
+        out[name] = rows
+    return out
+
+
+def build(data, rep):
+    R = {}   # collection -> {id: record}
+    def put(col, rec): R.setdefault(col, {})[rec['id']] = rec
+
+    def conv(sheet, row, fn, value, label, required=False):
+        try:
+            v = fn(value)
+        except ValueError as e:
+            rep.err(sheet, row, f'{label}: {e}'); return None
+        if required and v in ('', None, 0):
+            rep.err(sheet, row, f'{label} is missing')
+        return v
+
+    # team
+    team = {}
+    for i, r in enumerate(data.get('Team', [])):
+        n = r['_row']; tid = as_text(r.get('ID')) or 'tm-' + slug(r.get('Name'))
+        name = conv('Team', n, as_text, r.get('Name'), 'Name', True)
+        role = conv('Team', n, lambda v: pick(v, ROLES), r.get('Role'), 'Role', True)
+        if tid in team: rep.err('Team', n, f'ID {tid} is used twice')
+        team[tid] = {'id': tid, 'name': name, 'role': role, 'email': as_text(r.get('Email')).lower(), 'phone': as_text(r.get('WhatsApp number')), 'color': COLORS[i % len(COLORS)]}
+        if not team[tid]['email']: rep.warn('Team', n, f'{name} has no email, so they cannot sign in yet')
+    if not any(t['role'] == 'Principal Architect' for t in team.values()): rep.err('Team', '-', 'nobody has the role Principal Architect')
+    principal = next((t['id'] for t in team.values() if t['role'] == 'Principal Architect'), '')
+    for t in team.values(): put('team', t)
+    def tm(sheet, n, v, label):
+        v = as_text(v)
+        if v and v not in team: rep.err(sheet, n, f'{label}: no team member with ID "{v}"'); return ''
+        return v
+
+    # clients and contacts
+    contacts = {}
+    for r in data.get('Clients and contacts', []):
+        n = r['_row']; name = conv('Clients and contacts', n, as_text, r.get('Name'), 'Name', True)
+        cid = as_text(r.get('ID')) or 'c-' + slug(name)
+        if cid in contacts: rep.err('Clients and contacts', n, f'ID {cid} is used twice')
+        contacts[cid] = {'id': cid, 'name': name, 'cat': conv('Clients and contacts', n, lambda v: pick(v, CONTACT_CATS), r.get('Category'), 'Category') or 'Existing Client',
+                         'email': as_text(r.get('Email')), 'phone': as_text(r.get('Phone')), 'addr': as_text(r.get('Address')),
+                         'owner': tm('Clients and contacts', n, r.get('Looked after by'), 'Looked after by') or principal,
+                         'req': '', 'style': '', 'loc': '', 'budget': 0, 'ptype': '', 'source': 'Import', 'notes': as_text(r.get('Notes')), 'follow': '',
+                         'history': [], 'created': dt.date.today().isoformat()}
+        put('contacts', contacts[cid])
+
+    # projects
+    projects = {}
+    for i, r in enumerate(data.get('Projects', [])):
+        n = r['_row']; code = conv('Projects', n, as_text, r.get('Project code'), 'Project code', True)
+        if not code: continue
+        pid = 'p-' + slug(code)
+        if pid in projects: rep.err('Projects', n, f'project code {code} is used twice')
+        client = as_text(r.get('Client ID'))
+        if client and client not in contacts: rep.err('Projects', n, f'Client ID "{client}" is not in the Clients sheet'); client = ''
+        if not client: rep.warn('Projects', n, 'no client linked')
+        lead = tm('Projects', n, r.get('Project lead'), 'Project lead')
+        others = [tm('Projects', n, x, 'Other team members') for x in as_text(r.get('Other team members')).split(',') if x.strip()]
+        stage = conv('Projects', n, lambda v: pick(v, STAGES), r.get('Current stage'), 'Current stage') or 'New Inquiry'
+        cat = conv('Projects', n, lambda v: pick(v, CATS), r.get('Category'), 'Category') or 'Residential'
+        projects[pid] = {'id': pid, 'code': code, 'name': conv('Projects', n, as_text, r.get('Project name'), 'Project name', True), 'cat': cat, 'client': client,
+                         'stage': stage, 'desc': as_text(r.get('Description')), 'site': as_text(r.get('Site address')),
+                         'siteArea': conv('Projects', n, as_num, r.get('Site area (sq ft)'), 'Site area') or 0,
+                         'bua': conv('Projects', n, as_num, r.get('Built-up area (sq ft)'), 'Built-up area') or 0,
+                         'budget': conv('Projects', n, as_num, r.get('Project budget (₹)'), 'Project budget') or 0,
+                         'fee': conv('Projects', n, as_num, r.get('Total fee (₹)'), 'Total fee') or 0,
+                         'start': conv('Projects', n, as_date, r.get('Start date'), 'Start date') or '',
+                         'end': conv('Projects', n, as_date, r.get('Target completion'), 'Target completion') or '',
+                         'principal': principal, 'team': [x for x in dict.fromkeys([lead] + others) if x],
+                         'consultants': [x.strip() for x in as_text(r.get('Consultants')).split(',') if x.strip()],
+                         'priority': conv('Projects', n, lambda v: pick(v, PRI), r.get('Priority'), 'Priority') or 'Medium',
+                         'stages': list(DEFAULT_STAGES), 'incomeCat': 'Interior Design Fees' if cat == 'Interior Design' else 'Architectural Consultancy Fees',
+                         'hue': (i * 37) % 360}
+        if not projects[pid]['fee']: rep.warn('Projects', n, f'{code} has no fee, so fee claimability cannot be worked out')
+        put('projects', projects[pid])
+    by_code = {p['code'].lower(): p for p in projects.values()}
+    def proj(sheet, n, v, required=True):
+        c = as_text(v)
+        if not c:
+            if required: rep.err(sheet, n, 'Project code is missing')
+            return None
+        p = by_code.get(c.lower())
+        if not p: rep.err(sheet, n, f'project code "{c}" is not in the Projects sheet')
+        return p
+
+    # milestones
+    for r in data.get('Milestones', []):
+        n = r['_row']; p = proj('Milestones', n, r.get('Project code'))
+        if not p: continue
+        name = conv('Milestones', n, as_text, r.get('Milestone'), 'Milestone', True)
+        put('milestones', {'id': 'm-' + slug(p['code'] + '-' + name), 'pid': p['id'], 'name': name, 'due': conv('Milestones', n, as_date, r.get('Due date'), 'Due date', True) or '', 'done': yn(r.get('Done?'))})
+
+    # tasks
+    for r in data.get('Tasks', []):
+        n = r['_row']; p = proj('Tasks', n, r.get('Project code'), required=False)
+        title = conv('Tasks', n, as_text, r.get('Task'), 'Task', True)
+        put('tasks', {'id': 't-' + slug((p['code'] if p else 'studio') + '-' + title)[:60], 'title': title, 'desc': '', 'pid': p['id'] if p else '', 'mid': '',
+                      'who': tm('Tasks', n, r.get('Assigned to'), 'Assigned to'), 'pri': conv('Tasks', n, lambda v: pick(v, PRI), r.get('Priority'), 'Priority') or 'Medium',
+                      'due': conv('Tasks', n, as_date, r.get('Due date'), 'Due date') or dt.date.today().isoformat(),
+                      'status': conv('Tasks', n, lambda v: pick(v, TASK_STATUS), r.get('Status'), 'Status') or 'To do',
+                      'cat': conv('Tasks', n, lambda v: pick(v, TASK_CATS), r.get('Type of work'), 'Type of work') or 'Documentation',
+                      'subs': [], 'comments': [], 'archived': False, 'created': dt.date.today().isoformat()})
+
+    # invoices and payments
+    invoices = {}
+    for r in data.get('Invoices', []):
+        n = r['_row']; no = conv('Invoices', n, as_text, r.get('Invoice number'), 'Invoice number', True); p = proj('Invoices', n, r.get('Project code'))
+        if not no or not p: continue
+        date = conv('Invoices', n, as_date, r.get('Invoice date'), 'Invoice date', True) or ''
+        due = conv('Invoices', n, as_date, r.get('Due date'), 'Due date') or date
+        gst = conv('Invoices', n, as_num, r.get('GST %'), 'GST %')
+        invoices[no.lower()] = {'id': 'i-' + slug(no), 'no': no, 'cid': p['client'], 'pid': p['id'], 'date': date, 'due': due,
+                                'items': [{'d': as_text(r.get('Description')) or 'Professional fees', 'amt': conv('Invoices', n, as_num, r.get('Amount before GST (₹)'), 'Amount', True) or 0}],
+                                'gst': gst if gst is not None and as_text(r.get('GST %')) != '' else 18,
+                                'cat': conv('Invoices', n, lambda v: pick(v, INCOME_CATS), r.get('Fee category'), 'Fee category') or p['incomeCat'],
+                                'sent': yn(r.get('Sent to client?')) if as_text(r.get('Sent to client?')) else True, 'payments': []}
+    for r in data.get('Payments', []):
+        n = r['_row']; no = as_text(r.get('Invoice number')).lower(); inv = invoices.get(no)
+        if not inv: rep.err('Payments', n, f'invoice "{r.get("Invoice number")}" is not in the Invoices sheet'); continue
+        inv['payments'].append({'d': conv('Payments', n, as_date, r.get('Date received'), 'Date received', True) or '', 'amt': conv('Payments', n, as_num, r.get('Amount received (₹)'), 'Amount', True) or 0,
+                                'mode': conv('Payments', n, lambda v: pick(v, ['NEFT', 'RTGS', 'UPI', 'Cheque', 'Cash']), r.get('Mode'), 'Mode') or 'NEFT'})
+    for inv in invoices.values():
+        total = round(inv['items'][0]['amt'] * (1 + inv['gst'] / 100)); paid = sum(x['amt'] for x in inv['payments'])
+        if paid > total + 1: rep.warn('Payments', '-', f'{inv["no"]}: payments ({paid:,.0f}) are more than the invoice total ({total:,.0f})')
+        put('invoices', inv)
+
+    # fee schedule
+    k_by_p = {}
+    for r in data.get('Fee schedule', []):
+        n = r['_row']; p = proj('Fee schedule', n, r.get('Project code'))
+        if not p: continue
+        stage = conv('Fee schedule', n, as_text, r.get('Stage name'), 'Stage name', True)
+        pct = conv('Fee schedule', n, as_num, r.get('Share of fee (%)'), 'Share of fee', True) or 0
+        if 0 < pct <= 1: pct = pct * 100   # typed as 0.2 for 20%
+        amt = conv('Fee schedule', n, as_num, r.get('Amount (₹)'), 'Amount') or round(p['fee'] * pct / 100)
+        trig = conv('Fee schedule', n, lambda v: pick(v, STAGES), r.get('Claimable when project reaches'), 'Claimable when', True) or ''
+        invno = as_text(r.get('Invoice number')); inv = invoices.get(invno.lower()) if invno else None
+        if invno and not inv: rep.err('Fee schedule', n, f'invoice "{invno}" is not in the Invoices sheet')
+        k = k_by_p.get(p['id'], 0); k_by_p[p['id']] = k + 1
+        put('feestages', {'id': 'fs-' + slug(p['code'] + '-' + stage), 'pid': p['id'], 'k': k, 'stage': stage, 'pct': round(pct, 2), 'amount': round(amt), 'trigger': trig, 'inv': inv['id'] if inv else ''})
+    for pid, cnt in k_by_p.items():
+        tot = sum(f['pct'] for f in R.get('feestages', {}).values() if f['pid'] == pid)
+        if abs(tot - 100) > 0.5: rep.warn('Fee schedule', '-', f'{projects[pid]["code"]}: stages add up to {tot:g}%, not 100%')
+
+    # expenses
+    for i, r in enumerate(data.get('Expenses', [])):
+        n = r['_row']; p = proj('Expenses', n, r.get('Project code'), required=False)
+        date = conv('Expenses', n, as_date, r.get('Date'), 'Date', True) or ''
+        put('expenses', {'id': f'e-{date}-{n}', 'date': date, 'cat': conv('Expenses', n, lambda v: pick(v, EXP_CATS), r.get('Category'), 'Category') or 'Other Operational Expenses',
+                         'amt': conv('Expenses', n, as_num, r.get('Amount (₹)'), 'Amount', True) or 0, 'pid': p['id'] if p else '', 'note': as_text(r.get('Note'))})
+
+    # drawings
+    for r in data.get('Drawings', []):
+        n = r['_row']; p = proj('Drawings', n, r.get('Project code'))
+        if not p: continue
+        no = conv('Drawings', n, as_text, r.get('Drawing number'), 'Drawing number', True)
+        put('drawings', {'id': 'dw-' + slug(p['code'] + '-' + no), 'pid': p['id'], 'no': no, 'title': as_text(r.get('Title')),
+                         'disc': conv('Drawings', n, lambda v: pick(v, DISC), r.get('Discipline'), 'Discipline') or 'Architectural', 'rev': as_text(r.get('Revision')) or 'R0',
+                         'released': conv('Drawings', n, as_date, r.get('Released on'), 'Released on') or '', 'executed': conv('Drawings', n, as_date, r.get('Built at site on'), 'Built at site on') or '',
+                         'note': as_text(r.get('Note'))})
+
+    # site changes
+    for r in data.get('Site changes', []):
+        n = r['_row']; p = proj('Site changes', n, r.get('Project code'))
+        if not p: continue
+        desc = conv('Site changes', n, as_text, r.get('What changed'), 'What changed', True); date = conv('Site changes', n, as_date, r.get('Date'), 'Date') or dt.date.today().isoformat()
+        step = conv('Site changes', n, lambda v: pick(v, CH_STEPS), r.get('Status'), 'Status') or 'Logged'
+        si = CH_STEPS.index(step)
+        put('changes', {'id': 'ch-' + slug(p['code'] + '-' + desc)[:60], 'pid': p['id'], 'date': date, 'source': 'Import', 'raisedBy': as_text(r.get('Raised by')), 'loggedBy': p['team'][0] if p['team'] else principal,
+                        'desc': desc, 'affects': [pick(x, DISC) for x in as_text(r.get('Affects')).split(',') if x.strip() and any(x.strip().lower() in d.lower() for d in DISC)],
+                        'step': step, 'confirmed': date if si >= 1 else '', 'revised': date if si >= 2 else '', 'verified': date if si >= 3 else '',
+                        'drawings': [x.strip() for x in as_text(r.get('Drawings affected')).split(',') if x.strip()], 'cost': ''})
+
+    # whatsapp groups
+    for r in data.get('WhatsApp groups', []):
+        n = r['_row']; p = proj('WhatsApp groups', n, r.get('Project code'))
+        if p: put('groups', {'id': 'g-' + p['id'], 'pid': p['id'], 'name': as_text(r.get('Group name')) or 'HA · ' + p['name'], 'gid': ''})
+    return R, team
+
+
+def read_pc_csv(path, team_ids, rep):
+    """Reads a per-app usage export. Needs columns: Date, Person ID (or Email), App, Minutes. Optional: PC, First, Last."""
+    R = {}
+    with open(path, newline='', encoding='utf-8-sig') as f:
+        for n, r in enumerate(csv.DictReader(f), 2):
+            g = {k.strip().lower(): (v or '').strip() for k, v in r.items()}
+            who = g.get('person id') or g.get('email') or ''
+            if who not in team_ids: rep.err('PC usage', n, f'unknown person "{who}"'); continue
+            try: date = as_date(g.get('date')); mins = as_num(g.get('minutes'))
+            except ValueError as e: rep.err('PC usage', n, str(e)); continue
+            rid = f'pc-{who}-{date}'
+            rec = R.setdefault(rid, {'id': rid, 'date': date, 'who': who, 'pc': g.get('pc', ''), 'first': g.get('first', ''), 'last': g.get('last', ''), 'apps': {}})
+            app = g.get('app') or 'Other'; rec['apps'][app] = rec['apps'].get(app, 0) + round(mins)
+            if g.get('first') and (not rec['first'] or g['first'] < rec['first']): rec['first'] = g['first']
+            if g.get('last') and g['last'] > rec['last']: rec['last'] = g['last']
+    return {'pcusage': R}
+
+
+def push(rows):
+    url, key = os.environ.get('SUPABASE_URL', '').rstrip('/'), os.environ.get('SUPABASE_SERVICE_KEY', '')
+    if not url or not key: sys.exit('Set SUPABASE_URL and SUPABASE_SERVICE_KEY to push.')
+    for i in range(0, len(rows), 500):
+        body = json.dumps(rows[i:i + 500]).encode()
+        req = urllib.request.Request(f'{url}/rest/v1/records?on_conflict=collection,id', data=body, method='POST',
+                                     headers={'apikey': key, 'Authorization': f'Bearer {key}', 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal'})
+        with urllib.request.urlopen(req) as res:
+            if res.status >= 300: sys.exit(f'Push failed: HTTP {res.status}')
+    print(f'Pushed {len(rows)} records to Supabase.')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('xlsx', nargs='?'); ap.add_argument('--out'); ap.add_argument('--push', action='store_true'); ap.add_argument('--pc', help='CSV export of office PC usage')
+    ap.add_argument('--team-ids', help='comma separated team IDs, when importing --pc without the workbook')
+    a = ap.parse_args()
+    rep = Report(); R = {}; team = {}
+    if a.xlsx:
+        R, team = build(read_workbook(a.xlsx, rep), rep)
+    if a.pc:
+        ids = set(team) | set((a.team_ids or '').split(','))
+        R.update(read_pc_csv(a.pc, ids, rep))
+    rows = [{'collection': c, 'id': i, 'data': d} for c, recs in R.items() for i, d in recs.items()]
+    lines = ['Studio OS import report', f'{dt.datetime.now():%d %b %Y %H:%M}', '']
+    lines += [f'{c}: {len(v)}' for c, v in R.items()]
+    lines += ['', f'Problems to fix ({len(rep.errors)}):'] + ['  ' + e for e in rep.errors] + ['', f'Worth checking ({len(rep.warnings)}):'] + ['  ' + w for w in rep.warnings]
+    if team:
+        lines += ['', 'Sign-in list (paste into Supabase SQL editor, after fixing emails):', 'insert into public.members (email, team_id, name, role) values']
+        vals = [f"  ('{t['email']}', '{t['id']}', '{t['name'].replace(chr(39), chr(39) * 2)}', '{t['role']}')" for t in team.values() if t['email']]
+        lines += [',\n'.join(vals) + '\non conflict (email) do update set team_id = excluded.team_id, name = excluded.name, role = excluded.role, active = true;'] if vals else ['  (no emails given)']
+    report = '\n'.join(lines)
+    with open('import-report.txt', 'w', encoding='utf-8') as f: f.write(report)
+    print(report)
+    if a.out:
+        with open(a.out, 'w', encoding='utf-8') as f: json.dump(rows, f, ensure_ascii=False, indent=1)
+        print(f'\nWrote {len(rows)} records to {a.out}')
+    if a.push:
+        if rep.errors: sys.exit('\nNot pushed: fix the problems above first.')
+        push(rows)
+
+
+if __name__ == '__main__':
+    main()

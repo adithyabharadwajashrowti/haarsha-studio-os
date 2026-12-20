@@ -1,0 +1,45 @@
+/* photography */
+.ph-img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .7s var(--ease),transform 1.2s var(--ease)}
+.ph-img.in{opacity:1}
+.hero .hphoto{position:absolute;inset:0 0 0 45%;z-index:0}
+.hero .hphoto::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#1c1b18 0%,rgb(28 27 24/.82) 22%,rgb(28 27 24/.35) 60%,rgb(28 27 24/.2)),linear-gradient(0deg,#1c1b18 0%,rgb(28 27 24/0) 40%)}
+.hero .hcred{position:absolute;right:18px;top:16px;z-index:2;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:#cfc6b8}
+@media(max-width:900px){.hero .hphoto{inset:0;opacity:.35}.hero .hcred{display:none}}
+.feat.hasph .fimg{height:100%;bottom:0}
+.feat.hasph .fshade{background:linear-gradient(180deg,rgb(28 27 24/.15) 0%,rgb(28 27 24/0) 30%,rgb(28 27 24/.55) 55%,rgb(28 27 24/.95) 82%)}
+.pc2.photo .im{bottom:0;background:#1c1b18}
+.pc2.photo .sh{background:linear-gradient(180deg,rgb(28 27 24/.25) 0%,rgb(28 27 24/0) 22%,rgb(28 27 24/0) 45%,rgb(28 27 24/.86) 80%,rgb(28 27 24/.96))}
+.pc2.photo:hover .im{transform:scale(1.04)}
+.pc2.photo .tp .pill{color:#efe8dc}
+.whero .img .ph-img{position:absolute;inset:0}
+.whero .img .hgal{position:absolute;right:clamp(16px,3vw,44px);bottom:22px;z-index:2;background:#1c1b18cc;color:#f4eee4;border:1px solid #ffffff40;font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;padding:10px 14px;border-radius:2px;backdrop-filter:blur(6px);transition:background .2s}
+.whero .img .hgal:hover{background:#1c1b18}
+.pc .th .ph-img{position:absolute;inset:0}
+.gal{margin-top:36px;border-top:1px solid var(--line);padding-top:28px}
+.gal h2{font-family:var(--serif);font-weight:400;font-size:34px;margin-top:6px}
+.galgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:230px;gap:4px}
+.gi{position:relative;overflow:hidden;border:0;padding:0;background:var(--stone);cursor:zoom-in}
+.gi.wide{grid-column:span 2;grid-row:span 2}
+.gi.tall{grid-row:span 2}
+.gi:hover .ph-img{transform:scale(1.04)}
+.gcap{position:absolute;left:0;right:0;bottom:0;padding:22px 12px 10px;background:linear-gradient(transparent,rgb(28 27 24/.75));color:#f4eee4;font-size:12.5px;text-align:left;opacity:0;transform:translateY(6px);transition:opacity .3s,transform .3s var(--ease)}
+.gi:hover .gcap,.gi:focus-visible .gcap{opacity:1;transform:none}
+.credit{margin-top:12px;font-size:12px;letter-spacing:.04em}
+@media(max-width:900px){.galgrid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:170px}}
+.lbx{position:fixed;inset:0;z-index:70;background:#141311f2;display:grid;grid-template-rows:auto minmax(0,1fr) auto;color:#efe8dc;animation:fadeIn .25s ease}
+.lbtop{display:flex;justify-content:space-between;align-items:center;padding:18px 24px}
+.lbtop .eyebrow{color:#a89f92}
+.lbx-x{background:none;border:1px solid #ffffff30;color:#efe8dc;padding:8px 14px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;border-radius:2px}
+.lbx figure{margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;padding:0 80px}
+.lbimg{max-width:100%;max-height:calc(100vh - 210px);object-fit:contain;animation:popIn .35s var(--ease)}
+.lbx figcaption{display:flex;gap:16px;align-items:baseline;justify-content:center;margin-top:12px;font-size:14.5px}
+.lbx figcaption small{color:#8f877b;font-size:12px}
+.lbnav{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:64px;background:none;border:1px solid #ffffff26;color:#efe8dc;font-size:28px;border-radius:2px;transition:background .2s}
+.lbnav:hover{background:#ffffff12}.lbnav.prev{left:18px}.lbnav.next{right:18px}
+.lbstrip{display:flex;gap:6px;overflow-x:auto;padding:12px 24px 18px;justify-content:safe center}
+.lbstrip button{flex:none;width:84px;height:56px;padding:0;border:1px solid transparent;opacity:.5;background:none;transition:opacity .2s}
+.lbstrip button.on,.lbstrip button:hover{opacity:1;border-color:#c4a074}
+.lbstrip img{width:100%;height:100%;object-fit:cover;display:block}
+@media(max-width:700px){.lbx figure{padding:0 12px}.lbnav{width:40px;height:52px}}
+.hero .hcred{top:auto;bottom:10px;right:18px;font-size:9.5px;color:#a89f92}
+.galgrid{grid-auto-flow:dense}

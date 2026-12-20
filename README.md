@@ -1,0 +1,128 @@
+# Haarsha Studio OS: live version
+
+The dashboard for Haarsha Architects. It runs in two modes:
+
+- **Demo mode** (default): `app/config.js` is empty. The app uses sample data saved in the browser. This is what's on GitHub Pages today.
+- **Live mode**: fill in the Supabase URL and key in `app/config.js`. People sign in, all data is shared across phones, laptops and office PCs, changes show up for everyone within a second, and every change is recorded in an audit log.
+
+The app is the same in both modes, so the switch is one file.
+
+## What's in this folder
+
+| Path | What it is |
+|---|---|
+| `app/` | The website: plain HTML, CSS and JavaScript, no build step. Deploy this folder. |
+| `app/config.js` | The only file to edit when going live. |
+| `app/live.js` | Sign-in, loading the studio's data, saving changes, realtime updates. |
+| `app/data-extra.js`, `app/views4.js` | Added after the meeting: drawing register (released vs built at site), site changes, WhatsApp feed and open questions, fee schedule and fee claimability, office PC reports, new Action Centre alerts. |
+| `supabase/migrations/0001_studio_os.sql` | The database: tables, access rules by role, audit log, realtime. |
+| `supabase/seed_members.sql` | Who can sign in (example). |
+| `supabase/functions/whatsapp-webhook/` | Receives WhatsApp group messages and files them into the right project. |
+| `templates/Studio OS - data templates.xlsx` | The workbook the studio fills in. |
+| `tools/import_studio.py` | Checks the filled workbook and loads it into the database. |
+| `tools/make_templates.py`, `tools/sheets.py` | Rebuilds the workbook if columns change. |
+
+## Going live, step by step
+
+Create every account in the **studio's name**, with you added as an admin.
+
+### 1. Database (about 15 minutes)
+1. Create a Supabase project. Region: **Mumbai (ap-south-1)**. Plan: Pro.
+2. **SQL Editor:** paste and run `supabase/migrations/0001_studio_os.sql`. Running it again is safe.
+3. **Authentication → Sign In / Providers:** turn **off** "Allow new users to sign up". Only invited people get in.
+4. **Authentication → URL configuration:** set Site URL to the dashboard address (e.g. `https://dashboard.haarshaarchitects.com`).
+5. **Project settings → API:** copy the Project URL and the `anon` key into `app/config.js`. The anon key is safe in the website, because the database rules decide what each person can see. **Never put the `service_role` key in the website.**
+
+### 2. Load the studio's data
+1. Send the studio `templates/Studio OS - data templates.xlsx`. If they send their own Excel or Tally exports instead, copy the data into the template.
+2. Check it (nothing is written yet):
+   ```
+   pip install openpyxl
+   python tools/import_studio.py "filled.xlsx"
+   ```
+   This prints, and saves to `import-report.txt`:
+   - "Problems to fix": rows the importer can't use, like a missing project code or an unknown team ID
+   - "Worth checking": things that look wrong, like fee stages adding up to 60%
+   - a ready-made sign-in list
+3. Fix the workbook and run it again until there are no problems. Then load it:
+   ```
+   SUPABASE_URL=https://xxxx.supabase.co SUPABASE_SERVICE_KEY=<service_role key> python tools/import_studio.py "filled.xlsx" --push
+   ```
+   Running it again later updates the same records instead of duplicating them. Records are keyed by project code, invoice number and team ID.
+
+### 3. Who can sign in
+1. In the SQL Editor, run the `insert into public.members …` block from `import-report.txt` (see `supabase/seed_members.sql` for the shape). Add yourself as `Studio Administrator`.
+2. **Authentication → Users → Invite user** for each person, using the same email. They set their own password from the email. They can also use "Email me a sign-in link" on the sign-in screen.
+
+### 4. Put the website online
+1. Push this folder to GitHub.
+2. In Cloudflare Pages, connect the repository:
+   - Build command: none
+   - Output directory: `app`
+3. Add the custom domain `dashboard.haarshaarchitects.com`. Cloudflare gives you one DNS record to add at the domain registrar.
+
+### 5. WhatsApp (after Meta business verification)
+1. In Meta Business Manager, set up a WhatsApp Business Account using the studio's dedicated number, and complete business verification with the GST and registration documents.
+2. Deploy the function:
+   ```
+   supabase functions deploy whatsapp-webhook --no-verify-jwt
+   supabase secrets set WA_VERIFY_TOKEN=<any long random text> WA_APP_SECRET=<Meta app secret> WA_TOKEN=<WhatsApp access token> ANTHROPIC_API_KEY=<key>
+   ```
+   For voice-note transcription, also set `OPENAI_API_KEY`.
+3. In the Meta app, go to WhatsApp → Configuration:
+   - Webhook URL: `https://<project>.supabase.co/functions/v1/whatsapp-webhook`
+   - Verify token: the same `WA_VERIFY_TOKEN`
+   - Subscribe to `messages`
+4. Create one group per project with the **Groups API**, from the studio number, and send the invite links to the team, the client and the site people. Existing WhatsApp groups can't be connected; this is a WhatsApp rule.
+5. In the dashboard, open each project's **WhatsApp tab → Link group** and paste that group's ID. From then on, every message in the group is filed under that project:
+   - Questions are tracked until someone answers them. A WhatsApp reply to the question marks it answered.
+   - Client changes become site changes.
+   - Work items become tasks.
+   - Money or design decisions go to Harsha's Action Centre.
+6. Messages from a group that isn't linked are kept in the `wa_inbox` table with the error "unmapped group", so nothing is lost.
+
+### 6. Office PC reports
+Install the monitoring tool (DeskTime or ActivTrak) on the office PCs. Staff must be told in writing first. Export per-app usage as CSV with the columns `Date, Person ID, App, Minutes` (optionally `PC, First, Last`), then load it:
+```
+python tools/import_studio.py --pc usage.csv --team-ids tm-ananya,tm-vikram --push
+```
+The "Office PCs" page (visible to Harsha and the administrator only) then shows day, week and month reports.
+
+## Who sees what
+
+| | Principal and administrator | Accounts | Architects and designers |
+|---|---|---|---|
+| Projects, tasks, drawings, site changes, WhatsApp | ✓ | ✓ | ✓ |
+| Invoices, expenses, fee schedules | ✓ | ✓ | – |
+| Office PC reports | ✓ | – | – |
+| Change the team list or WhatsApp groups | ✓ | – | – |
+| Audit log | ✓ | – | – |
+
+These rules are enforced by the database itself (row-level security), not just hidden in the app.
+
+## How the data is stored
+Every record (a project, task, invoice, drawing…) is one row in `records`. The row is keyed by `collection` + `id`, and the record itself sits in `data` as JSON, in exactly the shape the app uses. So adding a field never needs a database change. `audit_log` keeps the before and after of every change, along with who made it.
+
+## What has been tested
+- **Demo mode:** every page and the earlier test suites pass, at 1440 px and 390 px. That covers 54 of 54 assistant phrasings, the linked flows and the Action Centre flows.
+- **Live mode,** against a stand-in for Supabase:
+  - Sign in, including a wrong password.
+  - A non-member is turned away.
+  - Every page works with an empty database.
+  - Creating a client, a project, a fee schedule and an invoice from a fee stage, and a site change, all save correctly.
+  - Changes from another person appear live.
+  - Offline saving retries, deletes go through, and data survives a reload.
+  - A junior architect can't see finance or PC reports.
+- **Database:** the migration was run twice on PostgreSQL 16. Access rules were checked for the principal, accounts, a junior architect and a stranger, and the audit log records changes.
+- **Importer:** a test workbook with mistakes in it was caught row by row. Lakh/crore amounts, Indian date formats and loose stage names were read correctly. The imported data then loaded in the app.
+- **WhatsApp function:** type-checked with Deno, and run locally against simulated WhatsApp webhooks:
+  - The verify handshake works, and a bad signature is rejected.
+  - A question gets tracked, and a reply marks it answered.
+  - A change request becomes a site change.
+  - Messages from an unknown group are kept.
+  - Duplicate deliveries are ignored.
+
+## Not done yet
+- **AI sorting** has only been run with its fallback rules (no API key here). Test it with a real key on a few real messages before relying on it.
+- **Document uploads** save the file's details, not the file itself. Adding Supabase Storage is the next step.
+- **Two people editing the same record at the same moment:** the last save wins.
