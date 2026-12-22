@@ -23,9 +23,11 @@
 <link rel="stylesheet" href="live.css">
 <link rel="stylesheet" href="site.css">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="refine.css">
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
+<a class="skip" href="#main" onclick="event.preventDefault();document.getElementById('main').focus()">Skip to content</a>
 <div class="shell" id="shell">
   <aside class="side" id="side" aria-label="Main navigation">
     <div class="brand"><span class="mark">HAARSHA</span><span class="sub">Studio OS · Bengaluru</span></div>

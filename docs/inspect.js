@@ -123,19 +123,24 @@
   };
   const navigate = c => {
     const r = room(c.room);
-    app().innerHTML = `<section class="ipad"><button class="iback" id="bk">← Overview</button><p class="ieye">Next room</p><h1>Go to the ${esc(r.name.toLowerCase())}</h1><p class="imuted">${esc(r.floor || '')}${r.zone ? ' · ' + esc(r.zone) : ''}</p>${plan(r.id)}<p class="imuted">Walk to the room shown in dark. Confirm when you are standing at its entrance.</p><div class="ifoot"><button class="ibtn" id="here">I'm in the ${esc(r.name.toLowerCase())}</button><button class="ibtn g" id="skipr">I can't get into this room</button></div></section>`;
+    app().innerHTML = `<section class="ipad"><button class="iback" id="bk">← Overview</button>${progress()}<p class="ieye">Next room</p><h1>Go to the ${esc(r.name.toLowerCase())}</h1><p class="imuted">${esc(r.floor || '')}${r.zone ? ' · ' + esc(r.zone) : ''}</p>${plan(r.id)}<p class="imuted">Walk to the room shown in dark. Confirm when you are standing at its entrance.</p><div class="ifoot"><button class="ibtn" id="here">I'm in the ${esc(r.name.toLowerCase())}</button><button class="ibtn g" id="skipr">I can't get into this room</button></div></section>`;
     $('bk').onclick = brief;
     $('here').onclick = () => { S.inRoom[c.room] = stamp(); S.insp.roomTimes = Object.assign({}, S.insp.roomTimes, { [c.room]: S.inRoom[c.room] }); Store.save('siinsp', S.insp); checkpoint(c); };
     $('skipr').onclick = () => skipReason(async reason => { CPs().filter(x => x.room === c.room && !SI.cpDone(x)).forEach(x => x.skipped = reason); await Store.save('siinsp', S.insp); step(); });
   };
+  const buzz = ms => { try { navigator.vibrate?.(ms || 12); } catch (e) { } };
+  const progress = () => { const C = CPs(), d = C.filter(c => SI.cpDone(c) || c.skipped).length; return `<div class="ipbar" role="progressbar" aria-valuemin="0" aria-valuemax="${C.length}" aria-valuenow="${d}" aria-label="Checkpoints done"><i style="width:${C.length ? d / C.length * 100 : 0}%"></i></div>`; };
   const GUIDE = { pan: 'Turn slowly, left to right', up: 'Point the camera up', down: 'Point the camera at the floor', close: 'Move close to each point' };
   const checkpoint = c => {
     const C = CPs(), k = C.indexOf(c), T = (c.tasks || []).map(task).filter(Boolean);
-    app().innerHTML = `<section class="ipad"><button class="iback" id="bk">← Overview</button><p class="ieye">Checkpoint ${k + 1} of ${C.length}</p><h1>${esc(c.title)}</h1><p class="iinstr">${esc(c.instr)}</p>
+    app().innerHTML = `<section class="ipad"><button class="iback" id="bk">← Overview</button>${progress()}<p class="ieye">Checkpoint ${k + 1} of ${C.length}${c.room ? ' · ' + esc(room(c.room)?.name || '') : ''}</p><h1>${esc(c.title)}</h1><p class="iinstr">${esc(c.instr)}</p>
+      ${(c.ev || []).length && c.kind === 'photo' ? `<div class="ishots">${c.ev.map((id, n) => `<span><img data-ev="${id}" alt="Photo ${n + 1}"><button data-rm="${id}" aria-label="Remove photo ${n + 1}">×</button></span>`).join('')}</div>` : ''}
       <dl class="ifacts"><div><dt>Record</dt><dd>${c.kind === 'video' ? `A video of ${c.minS}–${c.maxS} seconds` : `${c.photos || 1} photo${(c.photos || 1) > 1 ? 's' : ''}`}</dd></div><div><dt>How</dt><dd>${esc(GUIDE[c.guide] || 'Hold steady')}</dd></div>${(c.ev || []).length ? `<div><dt>Captured</dt><dd>${c.ev.length}${c.kind === 'photo' ? ' of ' + (c.photos || 1) : ''}</dd></div>` : ''}</dl>
       ${T.length ? `<details class="iwhy"><summary>What the studio is checking</summary><ul>${T.map(t => `<li>${esc(t.name)}${t.criteria ? `: <span>${esc(t.criteria)}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
       ${(c.rejected || []).length ? `<p class="iwarn">Last attempt was not accepted: ${esc(c.rejected[c.rejected.length - 1].reasons.join(' '))}</p>` : ''}
       <div class="ifoot"><button class="ibtn" id="cam">Open camera</button><button class="ibtn g" id="skip">I can't capture this</button></div></section>`;
+    app().querySelectorAll('img[data-ev]').forEach(async im => { const e = D.sievid.find(x => x.id === im.dataset.ev); if (!e) return; im.src = e.path.startsWith('idb:') ? URL.createObjectURL(await SI.idb.get(e.path.slice(4))) : (LIVE && navigator.onLine ? ((await sb.storage.from('site-evidence').createSignedUrl(e.path, 600)).data?.signedUrl || '') : ''); });
+    app().querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { const e = D.sievid.find(x => x.id === b.dataset.rm); c.ev = c.ev.filter(x => x !== b.dataset.rm); c.done = SI.cpDone(c); if (e) { e.discarded = true; await Store.save('sievid', e); } await Store.save('siinsp', S.insp); buzz(); toast('Photo removed'); checkpoint(c); });
     $('bk').onclick = brief; $('cam').onclick = () => camera(c); $('skip').onclick = () => skipReason(async reason => { c.skipped = reason; await Store.save('siinsp', S.insp); step(); });
   };
   const skipReason = done => {
@@ -155,10 +160,10 @@
     const need = c.kind === 'photo' ? (c.photos || 1) : 1, have = (c.ev || []).length;
     document.body.classList.add('incam');
     app().innerHTML = `<section class="icam"><video id="cv" autoplay playsinline muted></video><div class="iguide g-${c.guide || 'pan'}" aria-hidden="true"></div>
-      <div class="itop"><b>${esc(c.title)}</b><span>${esc(GUIDE[c.guide] || '')}</span></div>
-      <div class="ihint" id="hint">Point the camera at the area</div>
+      <div class="itop"><b>${esc(c.title)}</b><span>${esc(GUIDE[c.guide] || '')}</span></div><div class="irec" id="rec" hidden aria-live="polite"><i></i><span id="recs">0:00</span></div>
+      <div class="ihint" id="hint" aria-live="polite">Point the camera at the area</div>
       <div class="ibot">${isVid ? `<div class="itime"><i id="tbar"></i><span class="tmin" style="left:${c.minS / c.maxS * 100}%"></span></div><span id="tlbl">0 s · aim for ${c.minS}–${c.maxS} s</span>` : `<span id="tlbl">${have} of ${need} photos</span>`}
-      <div class="irow"><button class="ibtn g s" id="cx">Cancel</button><button class="ishut ${isVid ? 'rec' : ''}" id="sh" aria-label="${isVid ? 'Start recording' : 'Take photo'}"></button><button class="ibtn g s" id="cdone" ${c.kind === 'photo' && have >= need ? '' : 'hidden'}>Done</button></div></div></section>`;
+      <div class="irow"><button class="ibtn g s" id="cx">Cancel</button><button class="ishut ${isVid ? 'rec' : ''}" id="sh" aria-label="${isVid ? 'Start recording' : 'Take photo'}"></button><button class="ibtn g s" id="cdone" ${c.kind === 'photo' && have >= need ? '' : 'hidden'}>Done</button></div><span class="ishl" id="shl">${isVid ? 'Tap to start recording' : 'Tap to take a photo'}</span></div></section>`;
     const v = $('cv'); v.srcObject = stream; await v.play().catch(() => { });
     const sm = document.createElement('canvas'); sm.width = 160; sm.height = 90; const sx = sm.getContext('2d', { willReadFrequently: true });
     let prev = null, last = null; const stats = [];
@@ -177,7 +182,7 @@
         const q = SI.verdict(c, [{ lum: s.lum, sharp: s.sharp, motion: s.motion }], 0);
         if (!q.ok) { c.rejected = (c.rejected || []).concat([{ at: stamp(), reasons: q.reasons }]); await Store.save('siinsp', S.insp); $('hint').textContent = q.reasons.join(' ') + ' Take it again.'; $('hint').className = 'ihint bad'; $('sh').disabled = false; return; }
         await keep(c, 'photo', blob, [], 0, q);
-        const n = c.ev.length; $('tlbl').textContent = `${n} of ${need} photos`; $('sh').disabled = false;
+        const n = c.ev.length; buzz(); $('tlbl').textContent = `${n} of ${need} photos`; $('sh').disabled = false;
         if (n >= need) { $('cdone').hidden = false; $('hint').textContent = 'Required photos captured. Take more if useful, or tap Done.'; $('hint').className = 'ihint ok'; }
       };
       return;
@@ -187,12 +192,12 @@
       const type = pickType(); try { rec = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 2500000 } : undefined); } catch (e) { rec = new MediaRecorder(stream); }
       chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
       rec.onstop = async () => {
-        const dur = (Date.now() - t0) / 1000; frames.push({ blob: await grab(1024), t: +dur.toFixed(1) }); stop();
+        buzz(20); const dur = (Date.now() - t0) / 1000; frames.push({ blob: await grab(1024), t: +dur.toFixed(1) }); stop();
         const blob = new Blob(chunks, { type: (rec.mimeType || type || 'video/webm').split(';')[0] });
         review(c, blob, frames, stats, dur);
       };
-      rec.start(1000); t0 = Date.now(); $('sh').classList.add('on'); $('sh').setAttribute('aria-label', 'Stop recording'); $('cx').disabled = true;
-      tick = setInterval(() => { const s = (Date.now() - t0) / 1000; $('tbar').style.width = Math.min(100, s / c.maxS * 100) + '%'; $('tlbl').textContent = `${Math.floor(s)} s · ${s < c.minS ? 'keep going' : 'you can stop now'}`; if (s >= c.maxS) rec.state === 'recording' && rec.stop(); }, 200);
+      rec.start(1000); t0 = Date.now(); buzz(20); $('sh').classList.add('on'); $('sh').setAttribute('aria-label', 'Stop recording'); $('cx').disabled = true; $('rec').hidden = false; $('shl').textContent = `Keep recording · at least ${c.minS} s`;
+      tick = setInterval(() => { const s = (Date.now() - t0) / 1000, ok = s >= c.minS; $('tbar').style.width = Math.min(100, s / c.maxS * 100) + '%'; $('recs').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); $('tlbl').textContent = `${Math.floor(s)} s of ${c.minS}–${c.maxS} s`; if (ok && !$('sh').classList.contains('enough')) { $('sh').classList.add('enough'); $('shl').textContent = 'Enough recorded · tap to stop'; buzz(); } if (s >= c.maxS) rec.state === 'recording' && rec.stop(); }, 200);
       const snap = async () => frames.push({ blob: await grab(1024), t: +((Date.now() - t0) / 1000).toFixed(1) });
       setTimeout(snap, 600); fr = setInterval(snap, Math.max(1500, c.maxS * 1000 / 6));
     };

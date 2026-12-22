@@ -1,0 +1,63 @@
+/* Refinement layer: contrast, focus, feedback, form errors and status symbols. Loaded last; changes no layout. */
+
+/* secondary text a little darker for long reading (about 5:1 on the page colour) */
+:root{--mute:light-dark(#6b655b,#a59d90)}
+
+/* keyboard users: skip straight to the page, and one consistent focus ring everywhere */
+.skip{position:fixed;left:12px;top:-60px;z-index:300;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:var(--r);text-decoration:none;font-size:14px;transition:top .15s}
+.skip:focus{top:12px}
+:focus-visible{outline:2px solid var(--clay);outline-offset:2px;border-radius:var(--r)}
+.btn:focus-visible,.iconbtn:focus-visible,.pill:focus-visible{outline-offset:3px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0}
+
+/* buttons respond to a press */
+.btn,.iconbtn,.seg button,.tabs button,.sinav button,.siroom,.sithumb,.qsheet button{transition:background-color .15s,border-color .15s,color .15s,transform .08s}
+.btn:active:not(:disabled),.iconbtn:active,.seg button:active,.siroom:active,.sithumb:active{transform:translateY(1px)}
+.btn:disabled,.btn[aria-disabled=true]{opacity:.5;cursor:not-allowed}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+
+/* forms: the field with the problem is marked, not just the message at the bottom */
+.fg [aria-invalid=true]{border-color:var(--red)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 14%,transparent)!important}
+.fg .ferrf{display:block;color:var(--red);font-size:13px;margin-top:4px}
+.ferr:not(:empty){color:var(--red);background:color-mix(in srgb,var(--red) 8%,transparent);padding:8px 10px;border-radius:var(--r);font-size:14px;margin-top:10px}
+.fg label{font-size:13.5px}
+.fg input::placeholder,.fg textarea::placeholder{color:color-mix(in srgb,var(--mute) 70%,transparent)}
+.fg input[type=file]{padding:10px;border-style:dashed!important;cursor:pointer}
+
+/* site statuses carry a symbol as well as a colour */
+.pill[data-s]::before{display:inline-block;margin-right:5px;font-weight:600;letter-spacing:0;font-family:var(--sans)}
+.pill[data-s="Verified complete"]::before{content:"✓✓"}
+.pill[data-s="Appears complete"]::before{content:"✓"}
+.pill[data-s="Partially complete"]::before{content:"◐"}
+.pill[data-s="Incomplete"]::before{content:"○"}
+.pill[data-s="Not observed"]::before{content:"–"}
+.pill[data-s="Requires human verification"]::before{content:"?"}
+.pill[data-s="Potential defect"]::before{content:"!"}
+.pill[data-s="Not inspected"]::before{content:"·"}
+/* project health too */
+.pill[data-h="0"]::before{content:"✓";margin-right:5px}
+.pill[data-h="1"]::before{content:"!";margin-right:5px}
+.pill[data-h="2"]::before{content:"!!";margin-right:5px}
+
+/* findings: one clear reason line */
+.sigrid .why{grid-column:1/-1;background:var(--stone);padding:8px 10px;border-radius:var(--r);font-size:14px}
+.sigrid .why span{display:inline;margin-right:6px}
+
+/* tables read more easily */
+.tbl tbody tr:hover td{background:color-mix(in srgb,var(--stone) 55%,transparent)}
+td.num,th.num{font-variant-numeric:tabular-nums}
+.kpi b,.k b{font-variant-numeric:tabular-nums}
+
+/* consistent empty states */
+.empty{color:var(--mute)}
+.siempty h2{margin-top:0}
+
+
+/* command centre figures: even rows on tablets and small laptops (3 + 3 instead of 5 + 1 or 4 + 2) */
+@media(min-width:601px) and (max-width:1300px){
+  .hstats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hstats a{border-bottom:1px solid #3a3631;padding-left:22px!important}
+  .hstats a:nth-child(3n){border-right:0}
+  .hstats a:nth-child(3n+1){padding-left:0!important}
+  .hstats a:nth-last-child(-n+3){border-bottom:0}
+}

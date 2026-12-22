@@ -117,7 +117,7 @@ async function analyseInspection(id: string, job: number) {
   const pid = insp.pid;
   const [project, rooms, tasks, finds, evs, draws] = await Promise.all([rec("projects", pid), list("sirooms", pid), list("sitasks", pid), list("sifind", pid), list("sievid", pid), list("sidraw", pid)]);
   await save("siinsp", { ...insp, status: "Analysing", aiError: "" });
-  const E = evs.filter((e) => e.insp === id);
+  const E = evs.filter((e) => e.insp === id && !e.discarded);
   if (!E.length) throw new Error("No evidence was uploaded for this inspection yet.");
   const inRooms = new Set(insp.rooms ?? []);
   const R = rooms.filter((r) => inRooms.has(r.id)), T = tasks.filter((t) => inRooms.has(t.room));

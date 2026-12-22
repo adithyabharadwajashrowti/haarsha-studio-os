@@ -22,7 +22,7 @@
     if (od.length) { reasons.push(`Fees overdue: ${HA.cr(odAmt)} for ${odDays} days`); if (odDays > 45) lvl = Math.max(lvl, 1); }
     return { s: ['On track', 'At risk', 'Delayed'][lvl], lvl, reasons, fin, appr };
   };
-  HA.healthPill = (p, h) => { h = h || HA.health(p); return h.lvl < 0 ? '' : `<span class="pill ${['ok', 'w', 'r'][h.lvl]}" title="${esc(h.reasons.join(' · ') || 'No issues')}">${h.s}</span>`; };
+  HA.healthPill = (p, h) => { h = h || HA.health(p); return h.lvl < 0 ? '' : `<span class="pill ${['ok', 'w', 'r'][h.lvl]}" data-h="${h.lvl}" title="${esc(h.reasons.join(' · ') || 'No issues')}">${h.s}</span>`; };
   HA.lead = p => p.team.find(x => x !== HA.P0()) || p.principal;
 
   // ---------- action items ----------
