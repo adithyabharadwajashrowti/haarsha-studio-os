@@ -238,7 +238,7 @@
   }
 
   // ---------- start ----------
-  const RECOVERY = /type=recovery/.test(location.hash + location.search);   // read before Supabase tidies the address
+  const RECOVERY = /type=(recovery|invite|signup)/.test(location.hash + location.search);   // read before Supabase tidies the address
   async function start() {
     await loadAll(BASE);
     if (!LIVE) { await loadAll(APP); return; }

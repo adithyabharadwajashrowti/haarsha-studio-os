@@ -31,22 +31,38 @@ The **site inspection app** (`inspect.html`) installs the same way on the inspec
 
 ## Plug-in day (when the data arrives)
 
-1. **Check the workbook:** `python tools/import_studio.py filled.xlsx`. Fix what it lists under "Problems".
-2. **Load it:** `python tools/import_studio.py filled.xlsx --sql load/`. This writes SQL files that are run on the studio project. Claude can run them directly with the Supabase connection, so no secret key is needed. `load/members.sql` adds everyone who signs in.
-3. **Create logins:** Supabase → Authentication → Users → Invite user, for each email in `members.sql`.
-4. **Website:** put the real text and photos in `website/content/`, then run `python website/build.py --final`.
-5. **Site Intelligence:** on each active site project, add rooms from a template, upload drawings, and schedule the first inspection.
-6. **Office PCs:** add each PC in Studio OS → Office PCs, then run `install.cmd` on it.
+Nothing here overwrites what is already in Studio OS. Run `tools/backup.sql` (with today's date in the names) before each import.
+
+1. **Check the workbook:** `python tools/import_studio.py filled.xlsx`. Fix everything under "Problems"; read "Worth checking" (likely duplicate clients, projects without fees, missing emails).
+2. **Write the batch:** `python tools/import_studio.py filled.xlsx --sql load/`. Open `load/preview/` to see every record exactly as it will be loaded.
+3. **Preview against the live database:** run `load/00-preview.sql` (read-only). It lists anything that already exists; those records are left as they are.
+4. **Load:** `load/records-*.sql`, then `load/members.sql`, then `load/zz-log.sql` (records the batch in the import log).
+5. **Check links:** run `tools/integrity.sql` (read-only). Empty result = every link is intact. Then download a backup from Settings.
+6. **Undo, if needed:** `load/undo-<batch>.sql` first shows what it would remove (only records nobody has edited since); the delete itself needs the studio's go-ahead.
+7. **Create logins:** Supabase → Authentication → Users → Invite user, for each email in `members.sql`. The invite link opens Studio OS on a "choose a password" screen.
+8. **Website:** put the real text and photos in `website/content/`, then run `python website/build.py --final`.
+9. **Site Intelligence:** on each active site project, add rooms from a template, upload drawings, and schedule the first inspection.
+10. **Office PCs:** after each person signs the staff notice, add the PC in Studio OS → Office PCs, then run `install.cmd` on it.
 
 ## Settings only you can change in the Supabase dashboard
 
-- **Authentication → Sign In / Providers:** turn off "Allow new users to sign up". It's already safe without this, because people not on the team list see nothing, but it's tidier.
-- **Authentication → URL configuration:** set the Site URL to `https://adithyabharadwajashrowti.github.io/haarsha-studio-os/docs/` and add the same address under Redirect URLs. Without this, the emailed sign-in and "Forgot password?" links land on the wrong page.
+- **Authentication → Sign In / Providers → Email:** turn **off** "Allow new users to sign up"; keep **on** "Confirm email". People join by invite only.
+- **Authentication → URL Configuration:**
+  - Site URL: `https://adithyabharadwajashrowti.github.io/haarsha-studio-os/docs/`
+  - Redirect URLs: `https://adithyabharadwajashrowti.github.io/haarsha-studio-os/docs/**`
+  - When the studio's own domain is used for the app, add it here too.
 - **Authentication → Attack protection:** turn on leaked-password protection (Pro).
 - **Edge Functions → Secrets:**
-  - `ANTHROPIC_API_KEY`
+  - `ANTHROPIC_API_KEY` (then redeploy `site-analyze` from this repo: it adds a confirmed-email check)
   - later, for WhatsApp: `WA_VERIFY_TOKEN`, `WA_APP_SECRET`, `WA_TOKEN`
 
+## Access options waiting for Harsha (not applied)
+
+Ready-made in `supabase/proposals/`, tested on a copy of the database:
+
+- **A. Project visibility:** juniors, drafting and interior designers see only projects they are on (plus their own tasks), and only those projects' clients.
+- **B. Lead values finance-only:** needs a small matching app change, published together.
+- **C. Retention:** a read-only list of what a retention rule would cover. Nothing is deleted automatically today.
 
 ## Addresses
 
