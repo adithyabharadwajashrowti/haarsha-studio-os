@@ -61,3 +61,6 @@ td.num,th.num{font-variant-numeric:tabular-nums}
   .hstats a:nth-child(3n+1){padding-left:0!important}
   .hstats a:nth-last-child(-n+3){border-bottom:0}
 }
+
+/* link-style buttons inside lists (document revisions) */
+.list .lnk{background:none;border:0;padding:0 2px;min-height:0;color:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer;font:inherit}

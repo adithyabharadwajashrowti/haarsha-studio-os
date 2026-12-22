@@ -56,19 +56,22 @@
         const L = (await SI.idb.outAll()).sort((a, b) => a.k.localeCompare(b.k));
         for (const it of L) {
           if (!navigator.onLine) break;
+          if (it.parked && !Out.force) continue;            // kept on the phone after repeated failures; retried on the next start
           let err = null;
           if (it.type === 'file') { const { error } = await sb.storage.from('site-evidence').upload(it.path, it.blob, { contentType: it.ctype, upsert: true }); err = error; }
           else if (it.type === 'rec') { const { error } = await sb.from('records').upsert({ collection: it.col, id: it.id, data: it.data }, { onConflict: 'collection,id' }); err = error; }
           else if (it.type === 'call') { const { error } = await sb.functions.invoke(it.fn, { body: it.body }); err = error && !/non-2xx/.test(error.message || '') ? error : null; }
-          if (err) { console.warn('outbox', err); if (/row-level|permission|not allowed|mime/i.test(err.message || '') || ++it.tries > 8) { toast('Could not save: ' + err.message); await SI.idb.outDel(it.k); continue; } await SI.idb.outAdd(it); break; }
+          if (err) { console.warn('outbox', err); if (/row-level|permission|not allowed|mime|size|large/i.test(err.message || '') || ++it.tries > 8) { toast('Could not upload yet: ' + err.message + '. It stays on this phone.'); it.parked = err.message || 'failed'; it.tries = 0; await SI.idb.outAdd(it); continue; } await SI.idb.outAdd(it); break; }
           await SI.idb.outDel(it.k);
         }
       } catch (e) { console.warn(e); }
-      Out.busy = false; netShow(); if (S.onOut) S.onOut(); if (Out.again && navigator.onLine) Out.kick();
+      Out.busy = false; Out.force = false; netShow(); if (S.onOut) S.onOut(); if (Out.again && navigator.onLine) Out.kick();
     }
   };
+  HA._outbox = Out;   // for tests
+  Out.force = true;   // on each start, try anything that was held back once more
   setInterval(() => Out.kick(), 15000); addEventListener('online', () => { Out.kick(); netShow(); }); addEventListener('offline', netShow);
-  async function netShow() { const n = await Out.count(), el = $('inet'); if (!el) return; el.textContent = !navigator.onLine ? `Offline${n ? ' · ' + n + ' waiting' : ''}` : n ? `Uploading ${n}…` : LIVE ? 'Saved' : 'Demo'; el.className = 'inet ' + (!navigator.onLine ? 'off' : n ? 'up' : ''); }
+  async function netShow() { const all = await SI.idb.outAll().catch(() => []), n = all.length, p = all.filter(i => i.parked).length, el = $('inet'); if (!el) return; el.textContent = !navigator.onLine ? `Offline${n ? ' · ' + n + ' waiting' : ''}` : p ? `${p} not uploaded · kept on this phone` : n ? `Uploading ${n}…` : LIVE ? 'Saved' : 'Demo'; el.className = 'inet ' + (!navigator.onLine ? 'off' : n ? 'up' : ''); }
 
   // ---------- sign in (same Studio OS login) ----------
   const login = () => new Promise(resolve => {

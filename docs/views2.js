@@ -146,16 +146,25 @@
   HA.A.doc = el => {
     const D = db(), d = D.docs.find(x => x.id === el.dataset.id); if (!d) return;
     if (!HA.docVisible(d)) { HA.toast('You do not have access to this document'); return; }
-    const blob = HA.blobs?.[d.id];
+    const blob = HA.blobs?.[d.id], F = HA.docFiles, live = F.live() && d.file, st = live ? F.state(d.file) : '';
+    const fileBox = !live ? '' : st === 'failed' ? `<div class="warnbox" role="alert" style="margin:0 0 12px">This file has not reached storage: ${esc(F.err(d.file))}<div class="row" style="margin-top:8px"><button class="btn s" data-a="dretry">Try again</button></div></div>`
+      : `<div class="row" style="margin:0 0 12px"><button class="btn" data-a="dfile" data-path="${esc(d.file)}">Open</button><button class="btn g" data-a="dfile" data-path="${esc(d.file)}" data-dl="${esc(d.name)}">Download</button>${st === 'waiting' ? '<span class="pill" data-s="partial" role="status">Uploading · kept on this device until it is sent</span>' : ''}</div>`;
     HA.openPanel(`<p class="muted" style="margin:0">${esc(d.cat)}</p><h2 style="overflow-wrap:anywhere">${esc(d.name)}</h2>
-    ${blob && /image/.test(d.mime || '') ? `<img src="${blob}" alt="${esc(d.name)}" style="width:100%;border-radius:8px;margin:12px 0">` : `<div class="th" style="height:160px;border-radius:10px;overflow:hidden;margin:12px 0;position:relative">${HA.sketch(HA.proj(d.pid) || { id: d.id, cat: 'Residential', hue: 30 }, 160)}</div>`}
-    <div class="facts"><div><span>Project</span>${d.pid ? `<a href="#p-${d.pid}" data-a="close">${esc(HA.prname(d.pid))}</a>` : '—'}</div><div><span>Client</span>${esc(HA.cname(d.cid))}</div><div><span>Current revision</span>${esc(d.rev)}</div><div><span>Size</span>${esc(d.size)}</div><div><span>Uploaded by</span>${esc(HA.pname(d.by))}</div><div><span>Upload date</span>${HA.fdy(d.date)}</div></div>
+    ${live && /image/.test(d.mime || '') ? `<img data-docimg="${esc(d.file)}" alt="${esc(d.name)}" style="width:100%;min-height:120px;background:var(--line);border-radius:8px;margin:12px 0">` : blob && /image/.test(d.mime || '') ? `<img src="${blob}" alt="${esc(d.name)}" style="width:100%;border-radius:8px;margin:12px 0">` : `<div class="th" style="height:160px;border-radius:10px;overflow:hidden;margin:12px 0;position:relative">${HA.sketch(HA.proj(d.pid) || { id: d.id, cat: 'Residential', hue: 30 }, 160)}</div>`}
+    ${fileBox}<div class="facts"><div><span>Project</span>${d.pid ? `<a href="#p-${d.pid}" data-a="close">${esc(HA.prname(d.pid))}</a>` : '—'}</div><div><span>Client</span>${esc(HA.cname(d.cid))}</div><div><span>Current revision</span>${esc(d.rev)}</div><div><span>Size</span>${esc(d.size)}</div><div><span>Uploaded by</span>${esc(HA.pname(d.by))}</div><div><span>Upload date</span>${HA.fdy(d.date)}</div></div>
     <div class="sec"><h3>Access</h3><select id="dacc" data-id="${d.id}" aria-label="Who can see it" style="min-height:42px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px" ${HA.isBoss() ? '' : 'disabled'}>${HA.ACCESS.map(a => `<option${a === d.access ? ' selected' : ''}>${a}</option>`).join('')}</select>${HA.isBoss() ? '' : '<p class="note">Only the principal and admin can change access.</p>'}</div>
     <div class="sec"><h3>Tags</h3><div class="row"><input id="dtags" value="${esc(d.tags.join(', '))}" style="flex:1;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px" aria-label="Tags"><button class="btn s g" data-a="dtagsave" data-id="${d.id}">Save tags</button></div></div>
-    <div class="sec"><h3>Revisions</h3><ul class="list">${d.revs.slice().reverse().map(r => `<li><span><b style="font-weight:500">${esc(r.rev)}</b> · ${esc(r.note)}</span><small>${HA.fd(r.date)} · ${esc(HA.first(r.by))}</small></li>`).join('')}</ul></div>
+    <div class="sec"><h3>Revisions</h3><ul class="list">${d.revs.slice().reverse().map(r => `<li><span><b style="font-weight:500">${esc(r.rev)}</b> · ${esc(r.note)}${r.file && F.live() ? ` · <button class="lnk" data-a="dfile" data-path="${esc(r.file)}" data-dl="${esc(r.rev + ' ' + d.name)}">Download</button>` : ''}</span><small>${HA.fd(r.date)} · ${esc(HA.first(r.by))}</small></li>`).join('')}</ul></div>
     <div class="row sec"><button class="btn" data-a="drev" data-id="${d.id}">Upload new revision</button>${HA.isBoss() ? `<button class="btn d" data-a="ddel" data-id="${d.id}">Delete</button>` : ''}</div>
-    <p class="note">${blob ? 'Preview from your upload in this session.' : 'File preview and download come with file storage in the live app.'}</p>`, { drawer: 1 });
+    ${live ? '' : `<p class="note">${blob ? 'Preview from your upload in this session.' : d.file ? '' : HA.docFiles.live() ? 'This entry has no file attached. Upload it again to store it.' : 'File preview and download come with file storage in the live app.'}</p>`}`, { drawer: 1 });
+    const im = document.querySelector('img[data-docimg]'); if (im) F.url(im.dataset.docimg).then(u => { im.src = u; }).catch(() => { im.alt = 'Preview unavailable'; });
   };
+  HA.A.dfile = async el => {
+    const w = window.open('about:blank', '_blank'); if (w) w.opener = null;
+    try { const u = await HA.docFiles.url(el.dataset.path, el.dataset.dl); if (w) w.location = u; else location.href = u; }
+    catch (e) { if (w) w.close(); HA.toast('Could not open the file: ' + (e.message || e)); }
+  };
+  HA.A.dretry = () => { HA.docFiles.setq(HA.docFiles.q().map(i => Object.assign(i, { err: '' }))); HA.docFiles.kick(true); HA.toast('Trying again'); };
   HA.A.dtagsave = el => { const d = db().docs.find(x => x.id === el.dataset.id); d.tags = HA.$('dtags').value.split(',').map(s => s.trim()).filter(Boolean); HA.save(); HA.render(); HA.toast('Tags saved'); };
   HA.A.drev = el => { const d = db().docs.find(x => x.id === el.dataset.id); HA.F.doc({ pid: d.pid, cid: d.cid, cat: d.cat, access: d.access }); HA.toast('Pick a file named ' + d.name); };
   HA.A.ddel = el => { if (!el.dataset.sure) { el.dataset.sure = 1; el.textContent = 'Click again to delete'; return; } db().docs = db().docs.filter(x => x.id !== el.dataset.id); HA.save(); HA.close(); HA.render(); };

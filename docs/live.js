@@ -13,6 +13,10 @@
   const SB_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
   const META = ['resolved', 'assigned', 'settings'];   // non-array values shared by the studio
   const LOCAL = ['read'];                              // per-person values kept in this browser
+  // project fees are stored apart from projects ("projfees"), so people without finance access never receive them
+  const FIN = ['Principal Architect', 'Studio Administrator', 'Accounts Manager'];
+  const finOK = () => FIN.includes(HA.member?.role);
+  const pendingFee = {};
 
   const load = src => new Promise((ok, no) => {
     const s = document.createElement('script'); s.src = src; s.async = false;
@@ -103,10 +107,13 @@
     Object.keys(sk).forEach(k => { if (Array.isArray(sk[k]) && !LOCAL.includes(k)) DB[k] = []; });
     (HA.EXTRA_COLS || []).forEach(k => { DB[k] = []; });
     DB.resolved = {}; DB.assigned = {}; DB.settings = sk.settings;
+    const fees = {};
     rows.forEach(r => {
       if (r.collection === 'meta') DB[r.id] = r.data;
+      else if (r.collection === 'projfees') fees[r.id] = r.data.fee;
       else (DB[r.collection] = DB[r.collection] || []).push(r.data);
     });
+    (DB.projects || []).forEach(p => { if (p.id in fees) p.fee = fees[p.id]; else if (!('fee' in p)) p.fee = 0; });
     if (!DB.templates.length) DB.templates = sk.templates;          // starter document templates
     if (!DB.team.some(t => t.id === member.team_id))                 // make sure the signed-in person exists
       DB.team.push({ id: member.team_id, name: member.name || member.email, role: member.role, email: member.email, color: '#7a6a55' });
@@ -120,7 +127,11 @@
     const m = new Map();
     Object.keys(DB).forEach(c => {
       if (!Array.isArray(DB[c]) || LOCAL.includes(c)) return;
-      DB[c].forEach(r => { if (r && r.id != null) m.set(K(c, String(r.id)), JSON.stringify(r)); });
+      DB[c].forEach(r => {
+        if (!r || r.id == null) return;
+        if (c === 'projects' && 'fee' in r) { const { fee, ...rest } = r; m.set(K(c, String(r.id)), JSON.stringify(rest)); if (finOK()) m.set(K('projfees', String(r.id)), JSON.stringify({ id: r.id, fee })); return; }
+        m.set(K(c, String(r.id)), JSON.stringify(r));
+      });
     });
     META.forEach(k => { if (DB[k] !== undefined) m.set(K('meta', k), JSON.stringify(DB[k])); });
     return m;
@@ -195,14 +206,16 @@
         if (p.eventType === 'DELETE') {
           if (!last.has(k)) return;
           last.delete(k);
-          if (c === 'meta') return;
+          if (c === 'meta' || c === 'projfees') return;
           if (Array.isArray(DB[c])) { const i = DB[c].findIndex(r => String(r.id) === id); if (i > -1) DB[c].splice(i, 1); }
         } else {
           const s = JSON.stringify(row.data);
           if (last.get(k) === s) return;          // our own echo
           last.set(k, s);
           if (c === 'meta') DB[id] = row.data;
+          else if (c === 'projfees') { const pr = (DB.projects || []).find(r => String(r.id) === id); if (pr) pr.fee = row.data.fee; else { pendingFee[id] = row.data.fee; return; } }
           else {
+            if (c === 'projects') { const was = (DB.projects || []).find(r => String(r.id) === id); row.data.fee = was && 'fee' in was ? was.fee : id in pendingFee ? pendingFee[id] : 0; }
             DB[c] = DB[c] || [];
             const i = DB[c].findIndex(r => String(r.id) === id);
             if (i > -1) DB[c][i] = row.data; else DB[c].push(row.data);

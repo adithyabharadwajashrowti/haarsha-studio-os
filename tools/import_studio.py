@@ -14,7 +14,7 @@ Environment for --push:
 Record ids are built from the codes in the sheets (project code, invoice number, team ID...), so running the
 import again updates the same records instead of creating duplicates.
 """
-import argparse, csv, datetime as dt, json, os, re, sys, urllib.request
+import argparse, csv, datetime as dt, hashlib, json, os, re, sys, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sheets import SHEETS, FIRST_DATA_ROW, STAGES, ROLES, CATS, CONTACT_CATS, TASK_STATUS, PRI, TASK_CATS, INCOME_CATS, EXP_CATS, DISC, CH_STEPS
 
@@ -167,7 +167,8 @@ def build(data, rep):
                          'stages': list(DEFAULT_STAGES), 'incomeCat': 'Interior Design Fees' if cat == 'Interior Design' else 'Architectural Consultancy Fees',
                          'hue': (i * 37) % 360}
         if not projects[pid]['fee']: rep.warn('Projects', n, f'{code} has no fee, so fee claimability cannot be worked out')
-        put('projects', projects[pid])
+        put('projects', {k: v for k, v in projects[pid].items() if k != 'fee'})
+        put('projfees', {'id': pid, 'fee': projects[pid]['fee']})   # fees are stored apart, for finance roles only
     by_code = {p['code'].lower(): p for p in projects.values()}
     def proj(sheet, n, v, required=True):
         c = as_text(v)
@@ -241,7 +242,8 @@ def build(data, rep):
     for i, r in enumerate(data.get('Expenses', [])):
         n = r['_row']; p = proj('Expenses', n, r.get('Project code'), required=False)
         date = conv('Expenses', n, as_date, r.get('Date'), 'Date', True) or ''
-        put('expenses', {'id': f'e-{date}-{n}', 'date': date, 'cat': conv('Expenses', n, lambda v: pick(v, EXP_CATS), r.get('Category'), 'Category') or 'Other Operational Expenses',
+        key = '|'.join([date, as_text(r.get('Category')), as_text(r.get('Amount (₹)')), as_text(r.get('Project code')), as_text(r.get('Note'))])
+        put('expenses', {'id': f'e-{date}-' + hashlib.sha1(key.encode()).hexdigest()[:8], 'date': date, 'cat': conv('Expenses', n, lambda v: pick(v, EXP_CATS), r.get('Category'), 'Category') or 'Other Operational Expenses',
                          'amt': conv('Expenses', n, as_num, r.get('Amount (₹)'), 'Amount', True) or 0, 'pid': p['id'] if p else '', 'note': as_text(r.get('Note'))})
 
     # drawings
@@ -270,6 +272,22 @@ def build(data, rep):
     for r in data.get('WhatsApp groups', []):
         n = r['_row']; p = proj('WhatsApp groups', n, r.get('Project code'))
         if p: put('groups', {'id': 'g-' + p['id'], 'pid': p['id'], 'name': as_text(r.get('Group name')) or 'HA · ' + p['name'], 'gid': ''})
+    # likely duplicates: the same person entered twice under different IDs
+    digits = lambda v: re.sub(r'\D', '', v or '')[-10:]
+    seen = {}
+    for c in contacts.values():
+        for k in filter(None, ['ph:' + digits(c['phone']) if len(digits(c['phone'])) >= 8 else '', 'em:' + c['email'].lower() if c['email'] else '']):
+            if k in seen and seen[k] != c['id']: rep.warn('Clients and contacts', '-', f'{c["name"]} ({c["id"]}) has the same {"phone" if k[:2] == "ph" else "email"} as {contacts[seen[k]]["name"]} ({seen[k]}): same person?')
+            seen.setdefault(k, c['id'])
+    names = {}
+    for p in projects.values():
+        k = slug(p['name'] or '')
+        if k and k in names: rep.warn('Projects', '-', f'{p["code"]} and {names[k]} have the same name: "{p["name"]}"')
+        names.setdefault(k, p['code'])
+    emails = {}
+    for t in team.values():
+        if t['email'] and t['email'] in emails: rep.err('Team', '-', f'{t["email"]} is given for both {emails[t["email"]]} and {t["id"]}')
+        emails.setdefault(t['email'], t['id'])
     return R, team
 
 
@@ -297,10 +315,10 @@ def push(rows):
     for i in range(0, len(rows), 500):
         body = json.dumps(rows[i:i + 500]).encode()
         req = urllib.request.Request(f'{url}/rest/v1/records?on_conflict=collection,id', data=body, method='POST',
-                                     headers={'apikey': key, 'Authorization': f'Bearer {key}', 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal'})
+                                     headers={'apikey': key, 'Authorization': f'Bearer {key}', 'Content-Type': 'application/json', 'Prefer': 'resolution=ignore-duplicates,return=minimal'})
         with urllib.request.urlopen(req) as res:
             if res.status >= 300: sys.exit(f'Push failed: HTTP {res.status}')
-    print(f'Pushed {len(rows)} records to Supabase.')
+    print(f'Sent {len(rows)} records to Supabase. Records that already existed were left as they were.')
 
 
 def main():
@@ -308,6 +326,7 @@ def main():
     ap.add_argument('xlsx', nargs='?'); ap.add_argument('--out'); ap.add_argument('--push', action='store_true'); ap.add_argument('--pc', help='CSV export of office PC usage')
     ap.add_argument('--sql', help='write the records (and sign-in list) as SQL files, in chunks, to this folder; for the Supabase SQL editor')
     ap.add_argument('--team-ids', help='comma separated team IDs, when importing --pc without the workbook')
+    ap.add_argument('--update', action='store_true', help='with --sql: also replace records from an earlier import that nobody has edited in the app since. Without it, existing records are never changed')
     a = ap.parse_args()
     rep = Report(); R = {}; team = {}
     if a.xlsx:
@@ -315,14 +334,15 @@ def main():
     if a.pc:
         ids = set(team) | set((a.team_ids or '').split(','))
         R.update(read_pc_csv(a.pc, ids, rep))
-    rows = [{'collection': c, 'id': i, 'data': d} for c, recs in R.items() for i, d in recs.items()]
+    batch = 'imp-' + dt.datetime.now().strftime('%Y%m%d-%H%M')
+    rows = [{'collection': c, 'id': i, 'data': dict(d, _import=batch)} for c, recs in R.items() for i, d in recs.items()]
     lines = ['Studio OS import report', f'{dt.datetime.now():%d %b %Y %H:%M}', '']
     lines += [f'{c}: {len(v)}' for c, v in R.items()]
     lines += ['', f'Problems to fix ({len(rep.errors)}):'] + ['  ' + e for e in rep.errors] + ['', f'Worth checking ({len(rep.warnings)}):'] + ['  ' + w for w in rep.warnings]
     if team:
         lines += ['', 'Sign-in list (paste into Supabase SQL editor, after fixing emails):', 'insert into public.members (email, team_id, name, role) values']
         vals = [f"  ('{t['email']}', '{t['id']}', '{t['name'].replace(chr(39), chr(39) * 2)}', '{t['role']}')" for t in team.values() if t['email']]
-        lines += [',\n'.join(vals) + '\non conflict (email) do update set team_id = excluded.team_id, name = excluded.name, role = excluded.role, active = true;'] if vals else ['  (no emails given)']
+        lines += [',\n'.join(vals) + '\non conflict (email) do nothing;'] if vals else ['  (no emails given)']
     report = '\n'.join(lines)
     with open('import-report.txt', 'w', encoding='utf-8') as f: f.write(report)
     print(report)
@@ -332,23 +352,59 @@ def main():
     if a.sql:
         if rep.errors: sys.exit('\nNo SQL written: fix the problems above first.')
         os.makedirs(a.sql, exist_ok=True)
-        q = lambda s: "'" + s.replace("'", "''") + "'"
+        q = lambda s: "'" + str(s).replace("'", "''") + "'"
+        keys = ',\n'.join(f"  ({q(r['collection'])}, {q(r['id'])})" for r in rows)
+        src = os.path.basename(a.xlsx or a.pc or '')
+        # 0: read-only preview. Shows which records already exist; nothing is written
+        with open(os.path.join(a.sql, '00-preview.sql'), 'w', encoding='utf-8') as f:
+            f.write(f"-- Import {batch}: read-only check. Lists records in this import that already exist in Studio OS.\n"
+                    f"-- They will be left unchanged{' unless they came from an earlier import and nobody has edited them since' if a.update else ''}.\n"
+                    f"with k(collection, id) as (values\n{keys})\n"
+                    "select k.collection, count(*) filter (where r.id is null) as new_records, count(r.id) as already_there,\n"
+                    "       string_agg(r.id, ', ' order by r.id) filter (where r.id is not null) as existing_ids\n"
+                    "from k left join public.records r using (collection, id) group by k.collection order by 1;\n")
+        conflict = ("on conflict (collection, id) do update set data = excluded.data\n"
+                    "  where public.records.data ? '_import' and public.records.updated_by is null;\n") if a.update else "on conflict (collection, id) do nothing;\n"
         n = 0
         for i in range(0, len(rows), 300):
             n += 1
             vals = ',\n'.join(f"  ({q(r['collection'])}, {q(str(r['id']))}, {q(json.dumps(r['data'], ensure_ascii=False))}::jsonb)" for r in rows[i:i + 300])
             with open(os.path.join(a.sql, f'records-{n:02d}.sql'), 'w', encoding='utf-8') as f:
-                f.write(f'insert into public.records (collection, id, data) values\n{vals}\non conflict (collection, id) do update set data = excluded.data;\n')
+                f.write(f'-- Import {batch}, part {n}\ninsert into public.records (collection, id, data) values\n{vals}\n{conflict}')
+        counts = {c: len(v) for c, v in R.items()}
+        with open(os.path.join(a.sql, 'zz-log.sql'), 'w', encoding='utf-8') as f:
+            f.write(f"-- Run last: records the import in the import log, with what was actually loaded\n"
+                    f"insert into public.import_batches (id, source_file, run_by, counts, warnings, note)\n"
+                    f"select {q(batch)}, {q(src)}, 'import_studio.py', {q(json.dumps(counts))}::jsonb, {q(json.dumps(rep.warnings, ensure_ascii=False))}::jsonb,\n"
+                    f"  (select count(*) from public.records where data ->> '_import' = {q(batch)}) || ' records loaded'\n"
+                    f"on conflict (id) do nothing;\n")
+        with open(os.path.join(a.sql, f'undo-{batch}.sql'), 'w', encoding='utf-8') as f:
+            f.write(f"-- Undo import {batch}. Removes only records this import created that nobody has edited in the app since.\n"
+                    f"-- Check first (read-only):\n"
+                    f"select collection, count(*) filter (where updated_by is null) as will_be_removed, count(*) filter (where updated_by is not null) as edited_so_kept\n"
+                    f"from public.records where data ->> '_import' = {q(batch)} group by 1 order by 1;\n\n"
+                    f"-- Then, only with the studio's go-ahead (every removed record stays in audit_log and can be restored from it):\n"
+                    f"-- delete from public.records where data ->> '_import' = {q(batch)} and updated_by is null;\n"
+                    f"-- update public.import_batches set status = 'rolled back' where id = {q(batch)};\n")
         if team:
             T = [t for t in team.values() if t['email']]
             if T:
-                out = ['-- Who can sign in. Safe to run again: updates people already on the list (matched by email, or by team ID if their email changed).']
+                out = ['-- Who can sign in. People already on the list are left as they are' + (' (use --update to change their role or name)' if not a.update else '') + '.']
                 for t in T:
                     e, i = q(t['email'].lower()), q(t['id'])
-                    out.append(f"update public.members set email = {e} where team_id = {i} and email <> {e} and not exists (select 1 from public.members where email = {e});")
-                    out.append(f"insert into public.members (email, team_id, name, role) values ({e}, {i}, {q(t['name'])}, {q(t['role'])}) on conflict (email) do update set team_id = excluded.team_id, name = excluded.name, role = excluded.role, active = true;")
+                    if a.update:
+                        out.append(f"insert into public.members (email, team_id, name, role) values ({e}, {i}, {q(t['name'])}, {q(t['role'])}) on conflict (email) do update set name = excluded.name, role = excluded.role, active = true;")
+                    else:
+                        out.append(f"insert into public.members (email, team_id, name, role) select {e}, {i}, {q(t['name'])}, {q(t['role'])} where not exists (select 1 from public.members where email = {e} or team_id = {i});")
                 with open(os.path.join(a.sql, 'members.sql'), 'w', encoding='utf-8') as f: f.write('\n'.join(out) + '\n')
-        print(f'\nWrote {len(rows)} records as {n} SQL file(s) to {a.sql}/')
+        prev = os.path.join(a.sql, 'preview'); os.makedirs(prev, exist_ok=True)
+        for c, recs in R.items():
+            cols = list(dict.fromkeys(k for d in recs.values() for k in d))
+            with open(os.path.join(prev, f'{c}.csv'), 'w', newline='', encoding='utf-8-sig') as f:
+                w = csv.writer(f); w.writerow(cols)
+                for d in recs.values(): w.writerow([json.dumps(d.get(k), ensure_ascii=False) if isinstance(d.get(k), (list, dict)) else d.get(k, '') for k in cols])
+        print(f'\nImport {batch}: wrote {len(rows)} records as {n} SQL file(s) to {a.sql}/')
+        print('Run 00-preview.sql first (read-only), then records-*.sql and members.sql, then zz-log.sql. Open preview/ to see every record as it will be loaded.')
     if a.push:
         if rep.errors: sys.exit('\nNot pushed: fix the problems above first.')
         push(rows)

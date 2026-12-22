@@ -202,7 +202,7 @@
     { k: 'principal', l: 'Principal architect', t: 'select', o: HA.oTeam(), def: HA.P0() }, { k: 'incomeCat', l: 'Fee category', t: 'select', o: HA.INCOME_CATS },
     { k: 'team', l: 'Design team', t: 'checks', o: HA.oTeam() }, { k: 'consultants', l: 'Consultants (comma separated)', full: 1 },
     { k: 'desc', l: 'Description', t: 'textarea' }
-  ], p ? Object.assign({}, p, { consultants: p.consultants.join(', ') }) : Object.assign({}, preset), o => {
+  ].filter(f => f.k !== 'fee' || HA.can('finance')), p ? Object.assign({}, p, { consultants: p.consultants.join(', ') }) : Object.assign({}, preset), o => {
     o.consultants = o.consultants ? o.consultants.split(',').map(s => s.trim()).filter(Boolean) : [];
     if (p) { const was = p.stage; Object.assign(p, o); if (was !== p.stage) HA.act('stage', `${p.name} moved to ${p.stage}`, p.id); }
     else {
@@ -279,17 +279,62 @@
     { k: 'mode', l: 'Mode', t: 'select', o: ['NEFT', 'RTGS', 'UPI', 'Cheque', 'Cash'] }
   ], null, o => { if (!(o.amt > 0)) { HA.$('ferr').textContent = 'Amount must be more than zero.'; return false; } if (o.amt > t.due + 1) { HA.$('ferr').textContent = 'That is more than the ' + HA.inr(t.due) + ' still due.'; return false; } inv.payments.push(o); inv.sent = true; HA.act('payment', `Payment received: ${HA.inr(o.amt)} on ${inv.no} (${HA.prname(inv.pid)})`, inv.pid); }, { sub: `Balance due ${HA.inr(t.due)} of ${HA.inr(t.total)}` }); };
 
+  // ---------- document files: private storage in the live app ----------
+  // Each revision is its own file: docs/<document id>/<revision>-<name>. A file waits on this device (IndexedDB)
+  // until it has reached storage, so a dropped connection or a closed tab does not lose it.
+  HA.DOCMAX = 50 * 1048576;   // the free plan's limit per file
+  HA.docFiles = {
+    live: () => !!(HA.sb && HA.member),
+    path: (id, rev, f) => `docs/${id}/${rev}-${(f.name.normalize('NFKD').replace(/[^\w. -]+/g, '').replace(/\s+/g, '-').slice(-120)) || 'file'}`,
+    q() { try { return JSON.parse(localStorage.getItem('ha-docq') || '[]'); } catch (e) { return []; } },
+    setq(q) { try { localStorage.setItem('ha-docq', JSON.stringify(q)); } catch (e) { } },
+    state(path) { const x = HA.docFiles.q().find(i => i.path === path); return !x ? 'stored' : x.err ? 'failed' : 'waiting'; },
+    err: path => (HA.docFiles.q().find(i => i.path === path) || {}).err || '',
+    async add(path, file) {
+      await HA.SI.idb.put('doc:' + path, file);
+      const q = HA.docFiles.q(); if (!q.some(i => i.path === path)) q.push({ path, type: file.type || 'application/octet-stream' }); HA.docFiles.setq(q);
+      HA.docFiles.kick();
+    },
+    async kick(force) {
+      const F = HA.docFiles; if (!F.live() || !navigator.onLine) return; if (F.busy) { F.again = true; return; } F.busy = true; F.again = false; let changed = false;
+      try {
+        for (const it of F.q()) {
+          if (it.err && !force) continue;
+          const blob = await HA.SI.idb.get('doc:' + it.path);
+          const done = () => { F.setq(F.q().filter(i => i.path !== it.path)); HA.SI.idb.del('doc:' + it.path); changed = true; };
+          if (!blob) { F.setq(F.q().map(i => i.path === it.path ? Object.assign(i, { err: 'The file is no longer on this device. Upload it again.' }) : i)); changed = true; continue; }
+          const { error } = await HA.sb.storage.from('studio-docs').upload(it.path, blob, { contentType: it.type, upsert: false });
+          if (!error || /exists|duplicate/i.test(error.message || '')) { done(); continue; }
+          const msg = error.message || String(error), net = /fetch|network|timeout|load failed/i.test(msg);
+          if (net) break;                                   // try again later, keep the order
+          F.setq(F.q().map(i => i.path === it.path ? Object.assign(i, { err: /size|large/i.test(msg) ? 'Too large for storage (50 MB limit).' : msg }) : i)); changed = true;
+        }
+      } catch (e) { console.warn('doc upload', e); }
+      F.busy = false; if (changed) HA.render?.(); if (F.again) F.kick();
+    },
+    async url(path, name) {
+      const local = await HA.SI.idb.get('doc:' + path).catch(() => null);
+      if (local) return URL.createObjectURL(local);
+      const { data, error } = await HA.sb.storage.from('studio-docs').createSignedUrl(path, 600, name ? { download: name } : undefined);
+      if (error) throw error; return data.signedUrl;
+    }
+  };
+  setInterval(() => HA.docFiles.kick(), 20000); addEventListener('online', () => HA.docFiles.kick()); setTimeout(() => HA.docFiles.kick(), 3000);
+
   HA.F.doc = (preset) => HA.form('Upload document', [
-    { k: 'files', l: 'File', t: 'file', req: 1, full: 1 }, { k: 'cat', l: 'Category', t: 'select', o: HA.DOC_CATS },
+    { k: 'files', l: 'Files (you can pick several)', t: 'file', req: 1, full: 1, multi: 1 }, { k: 'cat', l: 'Category', t: 'select', o: HA.DOC_CATS },
     { k: 'pid', l: 'Project', t: 'select', o: HA.oProj(), blank: 'No project' }, { k: 'cid', l: 'Client', t: 'select', o: HA.oContacts(), blank: 'No client' },
     { k: 'access', l: 'Who can see it', t: 'select', o: HA.ACCESS, def: 'Project team' }, { k: 'tags', l: 'Tags (comma separated)' }
   ], preset, o => {
+    const big = [...o.files].find(f => f.size > HA.DOCMAX);
+    if (big) { HA.$('ferr').textContent = `${big.name} is ${(big.size / 1048576).toFixed(0)} MB. Files can be up to ${HA.DOCMAX / 1048576} MB; split the set or save it as a smaller PDF.`; return false; }
+    const live = HA.docFiles.live();
     for (const f of o.files) {
       const ex = DB.docs.find(d => d.name === f.name && d.pid === o.pid);
       const size = f.size > 1e6 ? (f.size / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1e3)) + ' KB';
       if (f.type.startsWith('image/') || f.type === 'application/pdf') { HA.blobs = HA.blobs || {}; HA.blobs[(ex?.id || '') + f.name] = URL.createObjectURL(f); }
-      if (ex) { const r = 'R' + (ex.revs.length); ex.revs.push({ rev: r, date: HA.today(), by: DB.me, note: 'New upload' }); ex.rev = r; ex.date = HA.today(); ex.by = DB.me; ex.size = size; HA.act('drawing', `${ex.name} revised to ${r}`, ex.pid); }
-      else { const d = { id: HA.nid('d'), name: f.name, cat: o.cat, pid: o.pid, cid: o.cid || (o.pid ? HA.proj(o.pid).client : ''), tags: o.tags ? o.tags.split(',').map(s => s.trim()).filter(Boolean) : [], rev: 'R0', by: DB.me, date: HA.today(), access: o.access, size, mime: f.type, revs: [{ rev: 'R0', date: HA.today(), by: DB.me, note: 'First issue' }] }; DB.docs.unshift(d); HA.act('drawing', 'Uploaded ' + d.name, d.pid); if (HA.blobs[f.name]) { HA.blobs[d.id] = HA.blobs[f.name]; } }
+      if (ex) { const r = 'R' + (ex.revs.length), file = live ? HA.docFiles.path(ex.id, r, f) : undefined; ex.revs.push({ rev: r, date: HA.today(), by: DB.me, note: 'New upload', file }); ex.rev = r; ex.date = HA.today(); ex.by = DB.me; ex.size = size; ex.mime = f.type; if (file) { ex.file = file; HA.docFiles.add(file, f); } HA.act('drawing', `${ex.name} revised to ${r}`, ex.pid); }
+      else { const d = { id: HA.nid('d'), name: f.name, cat: o.cat, pid: o.pid, cid: o.cid || (o.pid ? HA.proj(o.pid).client : ''), tags: o.tags ? o.tags.split(',').map(s => s.trim()).filter(Boolean) : [], rev: 'R0', by: DB.me, date: HA.today(), access: o.access, size, mime: f.type, revs: [{ rev: 'R0', date: HA.today(), by: DB.me, note: 'First issue' }] }; if (live) { d.file = d.revs[0].file = HA.docFiles.path(d.id, 'R0', f); HA.docFiles.add(d.file, f); } DB.docs.unshift(d); HA.act('drawing', 'Uploaded ' + d.name, d.pid); if (HA.blobs[f.name]) { HA.blobs[d.id] = HA.blobs[f.name]; } }
     }
   }, { sub: 'Uploading a file with the same name to the same project adds a new revision.' });
 

@@ -258,6 +258,7 @@ Deno.serve(async (req) => {
     const { data: u } = await user.auth.getUser();
     const email = (u?.user?.email ?? "").toLowerCase();
     if (!email) return json({ error: "Sign in to Studio OS first." }, 401);
+    if (!u?.user?.email_confirmed_at) return json({ error: "Confirm your email address first." }, 403);
     const { data: m } = await sb.from("members").select("*").eq("email", email).eq("active", true).maybeSingle();
     if (!m) return json({ error: "Not on the studio team list." }, 403);
     const { kind, id } = await req.json();
