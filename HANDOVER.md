@@ -57,5 +57,6 @@ The **site inspection app** (`inspect.html`) installs the same way on the inspec
 
 - **Dashboard app:** https://adithyabharadwajashrowti.github.io/haarsha-studio-os/
 - **Inspector app:** https://adithyabharadwajashrowti.github.io/haarsha-studio-os/inspect.html
-- **Website preview** (hidden from Google): https://adithyabharadwajashrowti.github.io/haarsha-studio-os/www/
+- **Website preview** (hidden from Google): https://adithyabharadwajashrowti.github.io/haarsha-studio-os/docs/www/
+- The main links open the app through small forwarding pages at the top of the repo. If GitHub Pages is later set to serve `/docs`, the same links keep working.
 - **Supabase project:** haarsha-studio-os (Mumbai), ref `ryfivuxwpicyznyfgjka`. Move it to the studio's own Supabase account at handover: Project settings → Transfer project.
