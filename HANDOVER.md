@@ -41,7 +41,7 @@ The **site inspection app** (`inspect.html`) installs the same way on the inspec
 ## Settings only you can change in the Supabase dashboard
 
 - **Authentication → Sign In / Providers:** turn off "Allow new users to sign up". It's already safe without this, because people not on the team list see nothing, but it's tidier.
-- **Authentication → URL configuration:** set the Site URL to the dashboard address (needed for "email me a sign-in link").
+- **Authentication → URL configuration:** set the Site URL to `https://adithyabharadwajashrowti.github.io/haarsha-studio-os/docs/` and add the same address under Redirect URLs. Without this, the emailed sign-in and "Forgot password?" links land on the wrong page.
 - **Authentication → Attack protection:** turn on leaked-password protection (Pro).
 - **Edge Functions → Secrets:**
   - `ANTHROPIC_API_KEY`
