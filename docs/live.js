@@ -27,7 +27,7 @@
     let g = document.getElementById('gate');
     if (!g) { g = document.createElement('div'); g.id = 'gate'; document.body.appendChild(g); }
     const sp = document.getElementById('splash'); if (sp) sp.remove();
-    g.innerHTML = `<div class="gbox"><div class="gmark">HAARSHA</div><div class="gsub">Studio OS</div>${html}</div>`;
+    g.innerHTML = `<figure class="gph"><img src="img/bv21.webp" srcset="img/bv21-s.webp 900w, img/bv21.webp 1800w" sizes="(max-width: 760px) 100vw, 55vw" alt="Brick Veil by Haarsha Architects"><figcaption>Brick Veil, HSR Layout · Photograph by Shamanth Patil</figcaption></figure><div class="gside"><div class="gbox"><div class="gmark">HAARSHA</div><div class="gsub">Studio OS</div>${html}</div><p class="gfoot">Haarsha Architects · Bengaluru</p></div>`;
     return g;
   }
   function message(text, isErr) {
@@ -37,20 +37,29 @@
     return new Promise(resolve => {
       const g = gate(`
         <form id="gform" autocomplete="on">
-          <label>Email<input id="gmail" type="email" required autocomplete="username"></label>
-          <label>Password<input id="gpass" type="password" autocomplete="current-password"></label>
-          <button class="gbtn" type="submit">Sign in</button>
-          <button class="glink" type="button" id="gotp">Email me a sign-in link instead</button>
+          <label>Email<input id="gmail" type="email" required autocomplete="username" inputmode="email"></label>
+          <label>Password<span class="gpw"><input id="gpass" type="password" autocomplete="current-password"><button type="button" id="gshow" aria-label="Show password" aria-pressed="false">Show</button></span></label>
+          <button class="gbtn" type="submit" id="gsub">Sign in</button>
+          <div class="glinks"><button class="glink" type="button" id="gotp">Email me a sign-in link</button><button class="glink" type="button" id="gforgot">Forgot password?</button></div>
           <p class="gnote" id="gnote" role="status"></p>
         </form>`);
+      g.querySelector('#gshow').addEventListener('click', e => { const p = g.querySelector('#gpass'), on = p.type === 'password'; p.type = on ? 'text' : 'password'; e.target.textContent = on ? 'Hide' : 'Show'; e.target.setAttribute('aria-pressed', on); });
+      g.querySelector('#gforgot').addEventListener('click', async () => {
+        const email = g.querySelector('#gmail').value.trim();
+        if (!email) { note('Enter your email first, then tap Forgot password.'); g.querySelector('#gmail').focus(); return; }
+        note('Sending…');
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+        note(error ? error.message : 'Check your email for a link to set a new password.');
+      });
       const note = t => { g.querySelector('#gnote').textContent = t; };
       g.querySelector('#gform').addEventListener('submit', async e => {
         e.preventDefault();
         const email = g.querySelector('#gmail').value.trim(), password = g.querySelector('#gpass').value;
         if (!password) { note('Enter your password, or use the sign-in link.'); return; }
-        note('Signing in…');
+        note('Signing in…'); const sub = g.querySelector('#gsub'); sub.disabled = true;
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) { note(error.message === 'Invalid login credentials' ? 'Email or password is wrong.' : error.message); return; }
+        sub.disabled = false;
+        if (error) { note(error.message === 'Invalid login credentials' ? 'Email or password is wrong.' : /fetch|network/i.test(error.message) ? 'No connection. Check the internet and try again.' : error.message); return; }
         resolve(data.session);
       });
       g.querySelector('#gotp').addEventListener('click', async () => {
@@ -61,6 +70,19 @@
         note(error ? error.message : 'Check your email and open the link on this device.');
       });
       sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && session) resolve(session); });
+    });
+  }
+
+  function newPassword(sb) {
+    return new Promise(resolve => {
+      const g = gate(`<form id="nform"><p class="gmsg" style="margin-top:0">Choose a new password.</p><label>New password<input id="np1" type="password" autocomplete="new-password" minlength="8" required></label><label>Type it again<input id="np2" type="password" autocomplete="new-password" required></label><button class="gbtn" type="submit">Save password</button><p class="gnote" id="nnote" role="status"></p></form>`);
+      g.querySelector('#nform').addEventListener('submit', async e => {
+        e.preventDefault(); const a = g.querySelector('#np1').value, b = g.querySelector('#np2').value, n = t => g.querySelector('#nnote').textContent = t;
+        if (a.length < 8) return n('Use at least 8 characters.'); if (a !== b) return n('The two passwords are different.');
+        n('Saving…'); const { error } = await sb.auth.updateUser({ password: a });
+        if (error) return n(error.message);
+        try { sessionStorage.removeItem('ha-recovery'); } catch (x) { } history.replaceState(null, '', location.pathname); resolve();
+      });
     });
   }
 
@@ -103,9 +125,30 @@
     META.forEach(k => { if (DB[k] !== undefined) m.set(K('meta', k), JSON.stringify(DB[k])); });
     return m;
   }
+  // ---------- unsent changes survive closing the app ----------
+  const UNSENT = email => 'ha-unsent-' + email;
+  function readUnsent(email) { try { return JSON.parse(localStorage.getItem(UNSENT(email)) || 'null'); } catch (e) { return null; } }
+  // Re-applies changes that never reached the database to the freshly loaded rows.
+  // Edits and new records are kept; a deletion is only repeated if nobody changed that record since.
+  function applyUnsent(rows, email) {
+    const u = readUnsent(email); if (!u) return 0;
+    const idx = new Map(rows.map((r, i) => [K(r.collection, String(r.id)), i])); let n = 0;
+    (u.up || []).forEach(x => { const k = K(x.c, x.id), i = idx.get(k); if (i != null) rows[i] = { collection: x.c, id: x.id, data: x.data, _unsent: 1 }; else { idx.set(k, rows.length); rows.push({ collection: x.c, id: x.id, data: x.data, _unsent: 1 }); } n++; });
+    (u.del || []).forEach(x => { const i = idx.get(K(x.c, x.id)); if (i != null && JSON.stringify(rows[i].data) === x.was) { rows[i] = null; n++; } });
+    for (let i = rows.length - 1; i >= 0; i--) if (!rows[i]) rows.splice(i, 1);
+    return n;
+  }
   function makeSync(sb, member, rows) {
-    const last = new Map(rows.map(r => [K(r.collection, String(r.id)), JSON.stringify(r.data)]));
-    let timer = null, busy = false, again = false, retry = null, renderPending = false;
+    const last = new Map(rows.map(r => [K(r.collection, String(r.id)), JSON.stringify(r.data)]));   // what the database holds
+    const keepUnsent = () => {
+      try {
+        const now = snapshot(HA.db()), up = [], del = [];
+        now.forEach((v, k) => { if (last.get(k) !== v) { const [c, id] = k.split('\u0001'); up.push({ c, id, data: JSON.parse(v) }); } });
+        last.forEach((v, k) => { if (!now.has(k)) { const [c, id] = k.split('\u0001'); del.push({ c, id, was: v }); } });
+        if (up.length || del.length) localStorage.setItem(UNSENT(member.email), JSON.stringify({ at: Date.now(), up, del })); else localStorage.removeItem(UNSENT(member.email));
+      } catch (e) { }
+    };
+    let timer = null, busy = false, again = false, retry = null, renderPending = false, fails = 0;
     const S = {
       status: 'saved', err: '',
       set(st, err) { S.status = st; S.err = err || ''; document.dispatchEvent(new CustomEvent('ha:sync', { detail: S })); },
@@ -135,10 +178,11 @@
               part.forEach(id => last.delete(K(c, id)));
             }
           }
-          S.set('saved');
+          S.set('saved'); try { localStorage.removeItem(UNSENT(member.email)); } catch (e) { }
+          fails = 0;
         } catch (e) {
-          S.set('offline', e.message || String(e));
-          retry = setTimeout(S.flush, 10000);
+          S.set('offline', e.message || String(e)); keepUnsent();
+          retry = setTimeout(S.flush, Math.min(30000, 4000 * 2 ** Math.min(fails++, 3)));
         } finally {
           busy = false;
           if (again) { again = false; S.flush(); }
@@ -174,12 +218,14 @@
     };
     const denied = e => e && (e.code === '42501' || /row-level security|permission denied/i.test(e.message || ''));
     addEventListener('online', () => S.flush());
-    addEventListener('beforeunload', e => { if (S.status === 'saving' || S.status === 'offline') { e.preventDefault(); e.returnValue = ''; } });
+    addEventListener('beforeunload', e => { if (S.status === 'saving' || S.status === 'offline') { keepUnsent(); e.preventDefault(); e.returnValue = ''; } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.status !== 'saved') keepUnsent(); else if (document.visibilityState === 'visible' && S.status === 'offline') S.flush(); });
     sb.channel('records-sync').on('postgres_changes', { event: '*', schema: 'public', table: 'records' }, p => S.apply(p)).subscribe();
     return S;
   }
 
   // ---------- start ----------
+  const RECOVERY = /type=recovery/.test(location.hash + location.search);   // read before Supabase tidies the address
   async function start() {
     await loadAll(BASE);
     if (!LIVE) { await loadAll(APP); return; }
@@ -188,6 +234,8 @@
       const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, detectSessionInUrl: true } });
       HA.sb = sb;
       let { data: { session } } = await sb.auth.getSession();
+      sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') try { sessionStorage.setItem('ha-recovery', 1); } catch (e) { } });
+      if (RECOVERY || session && sessionStorage.getItem('ha-recovery')) { try { sessionStorage.setItem('ha-recovery', 1); } catch (e) { } if (session) await newPassword(sb); }
       if (!session) session = await loginScreen(sb);
       gate('<p class="gmsg">Loading your studio…</p>');
       const email = (session.user.email || '').toLowerCase();
@@ -200,14 +248,16 @@
       }
       HA.member = member;
       if (member.role === 'Site Inspector') { location.replace('inspect.html'); return; }
-      const rows = await fetchRecords(sb);
+      const server = await fetchRecords(sb), rows = server.slice();
+      const unsent = applyUnsent(rows, member.email);
       window.HA_PRELOAD = buildDB(rows, member);
-      HA.live = makeSync(sb, member, rows);
+      HA.live = makeSync(sb, member, server);
       HA.signOut = async () => { await HA.live.flush(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
       document.getElementById('gate')?.remove();
       await loadAll(APP);
       HA.nid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       HA.live.queue();   // pushes starter templates or the signed-in person's team record if they were added
+      if (unsent) setTimeout(() => HA.toast?.(`${unsent} change${unsent > 1 ? 's' : ''} made without a connection ${unsent > 1 ? 'were' : 'was'} kept and ${unsent > 1 ? 'are' : 'is'} being saved now.`), 800);
     } catch (e) {
       console.error(e);
       message('Could not reach the studio database. Check your internet connection. (' + (e.message || e) + ')', true);

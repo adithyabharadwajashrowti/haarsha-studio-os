@@ -1,6 +1,18 @@
 /* Sign-in screen */
-#gate{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:#1c1b18;color:#efe9df;padding:24px}
+#gate{position:fixed;inset:0;z-index:200;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(360px,1fr);background:#1c1b18;color:#efe9df;overflow:auto}
+#gate .gph{margin:0;position:relative;overflow:hidden;min-height:100%}
+#gate .gph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#gate .gph::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 60%,rgb(28 27 24/.55))}
+#gate .gph figcaption{position:absolute;left:28px;bottom:24px;z-index:1;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#efe9dfcc}
+#gate .gside{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:48px 32px 24px;min-height:100%}
+#gate .gside .gbox{margin-top:auto}
+#gate .gfoot{margin:auto 0 0;padding-top:30px;font-size:12px;letter-spacing:.12em;color:#8e8577;text-transform:uppercase}
+#gate .gpw{position:relative;display:block}#gate .gpw input{padding-right:70px}#gate .gpw button{position:absolute;right:6px;top:50%;margin-top:-2px;transform:translateY(-50%);background:none;border:0;color:#cdbfa8;font-size:13px;padding:8px;cursor:pointer}
+#gate .glinks{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#gate .gbtn:disabled{opacity:.6}
+@media(max-width:760px){#gate .gside .gbox{margin-top:0}#gate{grid-template-columns:1fr;grid-template-rows:34vh auto}#gate .gph{min-height:0}#gate .gph::after{background:linear-gradient(180deg,transparent 50%,#1c1b18)}#gate .gph figcaption{left:20px;bottom:14px}#gate .gside{justify-content:flex-start;padding:22px 24px calc(24px + env(safe-area-inset-bottom))}}
 #gate .gbox{width:min(380px,100%)}
+#gate .gbox:only-child,#gate>.gbox{margin:auto}
 #gate .gmark{font-family:'Jost',sans-serif;letter-spacing:.42em;font-size:20px;font-weight:500}
 #gate .gsub{font-family:'Instrument Serif',serif;font-size:30px;margin:4px 0 26px;color:#cdbfa8}
 #gate label{display:block;font-size:13px;letter-spacing:.04em;color:#b5ab9c;margin-bottom:14px}
