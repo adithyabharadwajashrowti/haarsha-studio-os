@@ -46,12 +46,7 @@ The **site inspection app** (`inspect.html`) installs the same way on the inspec
 - **Edge Functions → Secrets:**
   - `ANTHROPIC_API_KEY`
   - later, for WhatsApp: `WA_VERIFY_TOKEN`, `WA_APP_SECRET`, `WA_TOKEN`
-- **Test data to delete:** five rows left from today's checks. Either delete them in Table Editor → records, or ask Claude to remove them:
-  - `dev-selftest`
-  - `pc-tm-adithya-2026-12-22`
-  - `c-web-c709bd0e0e94`
-  - `l-web-c709bd0e0e94`
-  - `ac-web-c709bd0e0e94`
+
 
 ## Addresses
 
