@@ -1,0 +1,13 @@
+// Studio OS app: opens fast and still opens with a weak connection. Network first, cached copy as fallback.
+// Data never comes from this cache: it always goes to Supabase (and live mode keeps unsaved changes and retries).
+const C = 'studio-os-v2';
+const SHELL = ['index.html', 'config.js', 'live.js', 'data.js', 'site-data.js', 'data-extra.js', 'photos.js', 'core.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'ui.js', 'boot.js', 'theme.js', 'photo-ui.js', 'assistant.js', 'site.js', 'app.js', 'live-ui.js', 'pwa.js', 'app.css',
+  'styles.css', 'ui.css', 'theme.css', 'photo.css', 'assistant.css', 'live.css', 'site.css', 'app.webmanifest', 'icons/icon-192.png',
+  'inspect.html', 'inspect.js', 'inspect.css', 'inspect.webmanifest'];
+self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL)).catch(() => { })); self.skipWaiting(); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(K => Promise.all(K.filter(k => k !== C && k.startsWith('studio-os')).map(k => caches.delete(k))))); self.clients.claim(); });
+self.addEventListener('fetch', e => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  e.respondWith(fetch(e.request).then(r => { if (r.ok) { const copy = r.clone(); caches.open(C).then(c => c.put(e.request, copy)); } return r; }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+});

@@ -79,7 +79,8 @@
     'Interior Designer': ['overview', 'crm', 'projects', 'calendar', 'tasks', 'documents', 'team'],
     'Drafting Team': ['overview', 'projects', 'calendar', 'tasks', 'documents', 'team'],
     'Accounts Manager': ['overview', 'crm', 'projects', 'finance', 'documents', 'reports', 'team'],
-    'Marketing Team': ['overview', 'crm', 'projects', 'calendar', 'tasks', 'marketing', 'documents', 'team']
+    'Marketing Team': ['overview', 'crm', 'projects', 'calendar', 'tasks', 'marketing', 'documents', 'team'],
+    'Site Inspector': ['overview', 'projects']
   };
   HA.byRole = r => (DB.team.find(m => m.role === r) || {}).id || '';
   HA.P0 = () => HA.byRole('Principal Architect') || DB.team[0]?.id || '';          // the principal

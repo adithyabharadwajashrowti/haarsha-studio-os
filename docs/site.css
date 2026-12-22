@@ -1,0 +1,62 @@
+/* Site Intelligence: uses the Studio OS palette, type and components */
+.si .sinav{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);margin:0 0 18px;scrollbar-width:none}
+.si .sinav button{flex:none;border:0;background:none;padding:9px 12px;min-height:40px;font-size:14px;color:var(--mute);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.si .sinav button[aria-selected=true]{color:var(--ink);border-color:var(--ink)}
+.si .sinav .nb{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--amber);color:#fff;font-size:11px;line-height:18px;text-align:center}
+.sisample{font-size:13px;color:var(--mute);background:var(--stone);padding:8px 12px;margin:0 0 16px;border-left:3px solid var(--sand)}
+.siempty p{max-width:62ch}
+.siwarn{border-left:3px solid var(--amber)}
+.siwarn h2{color:var(--amber)}
+.si .kpis{margin-bottom:16px}
+.si .card{margin-bottom:16px}
+.si .grid.g2 .card{margin-bottom:0}
+/* floor plan */
+.sifloor+.sifloor{margin-top:14px}
+.sifloor h3{font-size:13px;color:var(--mute);font-weight:500;margin:0 0 8px}
+.siplan{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.siroom{display:flex;flex-direction:column;gap:6px;text-align:left;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--c);padding:12px;min-height:96px;cursor:pointer;color:var(--ink);font:inherit;border-radius:var(--r)}
+.siroom:hover,.siroom:focus-visible{border-color:var(--line2);border-left-color:var(--c);background:var(--stone)}
+.siroom b{font-weight:500;font-size:15px}
+.siroom small{color:var(--mute);font-size:12px}
+.siprog{display:block;height:4px;background:var(--stone);border-radius:2px;overflow:hidden}
+.siprog i{display:block;height:100%;background:var(--sage)}
+.sidots{display:flex;flex-wrap:wrap;gap:3px}
+.sidots i{width:9px;height:9px;border-radius:2px;display:block}
+/* evidence */
+.sigal{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.sithumb{position:relative;width:112px;height:84px;padding:0;border:1px solid var(--line);background:var(--stone);overflow:hidden;cursor:pointer;border-radius:var(--r);display:block}
+.sithumb.big{width:220px;height:160px}
+.sithumb img{width:100%;height:100%;object-fit:cover;display:block}
+.sithumb.missing::after{content:"Not available";position:absolute;inset:0;display:grid;place-items:center;font-size:11px;color:var(--mute)}
+.sithumb .sit{position:absolute;left:4px;bottom:4px;background:rgb(0 0 0/.65);color:#fff;font-size:11px;padding:1px 5px;border-radius:2px}
+.sithumb .sibad{position:absolute;right:4px;top:4px;background:var(--red);color:#fff;font-size:10px;padding:1px 5px;border-radius:2px}
+.sih{font-size:13px;font-weight:500;margin:16px 0 4px}
+.sicp{border-left:3px solid var(--line2);padding:8px 0 10px 12px;margin:8px 0}
+.sicp.ok{border-color:var(--sage)}
+.sicp.skip{border-color:var(--amber)}
+.sisum{background:var(--stone)}
+.sisum h3{margin:0 0 4px;font-size:14px}
+.sisum p{margin:4px 0}
+/* findings */
+.sifilters{margin-bottom:10px;gap:8px}
+.sifilters select{min-height:38px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 8px;font:inherit;font-size:14px;border-radius:var(--r)}
+.sifind h3{margin:10px 0 6px;font-size:18px;font-weight:500}
+.sifind.pending{border-left:3px solid var(--amber)}
+.sifind.rejected{opacity:.6}
+.sigrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 18px;font-size:14.5px}
+.sigrid span{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:2px}
+.sirev{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+/* before / after */
+.siba{position:relative;aspect-ratio:4/3;width:100%;max-width:640px;overflow:hidden;background:var(--stone);border-radius:var(--r)}
+.siba img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.siba img.top{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+.siba::after{content:"";position:absolute;top:0;bottom:0;left:var(--x);width:2px;background:#fff;box-shadow:0 0 0 1px rgb(0 0 0/.2);pointer-events:none}
+.siba .l,.siba .r{position:absolute;top:8px;background:rgb(0 0 0/.6);color:#fff;font-size:12px;padding:2px 8px;border-radius:2px;z-index:2}
+.siba .l{left:8px}.siba .r{right:8px}
+.siba input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0;z-index:3}
+.siedit input{width:100%;min-height:34px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 6px;font:inherit;font-size:14px}
+.siedit td{padding:4px}
+.sisumm b{font-size:22px;font-weight:400;font-family:var(--serif)}
+@media(max-width:600px){.siplan{grid-template-columns:1fr 1fr}.sithumb{width:96px;height:72px}.sigrid{grid-template-columns:1fr}}
+
+.si h2 select{max-width:55%}

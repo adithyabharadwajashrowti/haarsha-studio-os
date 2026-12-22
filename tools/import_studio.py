@@ -4,6 +4,7 @@ Usage:
   python import_studio.py "Studio OS - data templates.xlsx"            # check only: prints problems, writes import-report.txt
   python import_studio.py data.xlsx --out records.json                  # also writes the records as JSON
   python import_studio.py data.xlsx --push                              # writes to Supabase (needs env vars below)
+  python import_studio.py data.xlsx --sql load/                         # or: SQL files to run in the Supabase SQL editor
   python import_studio.py --pc desktime-export.csv --push               # office PC usage from a monitoring tool export
 
 Environment for --push:
@@ -305,6 +306,7 @@ def push(rows):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('xlsx', nargs='?'); ap.add_argument('--out'); ap.add_argument('--push', action='store_true'); ap.add_argument('--pc', help='CSV export of office PC usage')
+    ap.add_argument('--sql', help='write the records (and sign-in list) as SQL files, in chunks, to this folder; for the Supabase SQL editor')
     ap.add_argument('--team-ids', help='comma separated team IDs, when importing --pc without the workbook')
     a = ap.parse_args()
     rep = Report(); R = {}; team = {}
@@ -327,6 +329,26 @@ def main():
     if a.out:
         with open(a.out, 'w', encoding='utf-8') as f: json.dump(rows, f, ensure_ascii=False, indent=1)
         print(f'\nWrote {len(rows)} records to {a.out}')
+    if a.sql:
+        if rep.errors: sys.exit('\nNo SQL written: fix the problems above first.')
+        os.makedirs(a.sql, exist_ok=True)
+        q = lambda s: "'" + s.replace("'", "''") + "'"
+        n = 0
+        for i in range(0, len(rows), 300):
+            n += 1
+            vals = ',\n'.join(f"  ({q(r['collection'])}, {q(str(r['id']))}, {q(json.dumps(r['data'], ensure_ascii=False))}::jsonb)" for r in rows[i:i + 300])
+            with open(os.path.join(a.sql, f'records-{n:02d}.sql'), 'w', encoding='utf-8') as f:
+                f.write(f'insert into public.records (collection, id, data) values\n{vals}\non conflict (collection, id) do update set data = excluded.data;\n')
+        if team:
+            T = [t for t in team.values() if t['email']]
+            if T:
+                out = ['-- Who can sign in. Safe to run again: updates people already on the list (matched by email, or by team ID if their email changed).']
+                for t in T:
+                    e, i = q(t['email'].lower()), q(t['id'])
+                    out.append(f"update public.members set email = {e} where team_id = {i} and email <> {e} and not exists (select 1 from public.members where email = {e});")
+                    out.append(f"insert into public.members (email, team_id, name, role) values ({e}, {i}, {q(t['name'])}, {q(t['role'])}) on conflict (email) do update set team_id = excluded.team_id, name = excluded.name, role = excluded.role, active = true;")
+                with open(os.path.join(a.sql, 'members.sql'), 'w', encoding='utf-8') as f: f.write('\n'.join(out) + '\n')
+        print(f'\nWrote {len(rows)} records as {n} SQL file(s) to {a.sql}/')
     if a.push:
         if rep.errors: sys.exit('\nNot pushed: fix the problems above first.')
         push(rows)

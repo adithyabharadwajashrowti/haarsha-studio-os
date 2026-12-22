@@ -88,6 +88,7 @@
     if (q.trim().length < 2) return A.hello();
     const S = {}; for (const k in INT) S[k] = score(q, INT[k]); S.projects *= 0.5;
     if (/^ (hi+|hello|hey|namaste|namaskara|yo|hola|helo|good (morning|afternoon|evening))( there| harsha)?[ !]*$/.test(q)) return A.hello();
+    const site = HA.siteAsk ? HA.siteAsk(raw) : null; if (site) return site;
     if (S.about >= 1 && S.about >= S.brief) return A.about();
     // named things win: a project, a person in the team, a client
     const p = findProject(q) || (S.leads < 1 && S.risk < 1 ? findAlias(q) : null); if (p && S.brief < 2) return A.project(p);

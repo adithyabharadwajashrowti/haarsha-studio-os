@@ -1,0 +1,379 @@
+{
+  "_readme": "All website text and data lives here. Edit this file, then run: python build.py. Anything with \"placeholder\": true is sample content waiting for the studio's real details; it is marked on the page while showPlaceholderMarkers is true, and hidden when it is false.",
+  "showPlaceholderMarkers": true,
+  "site": {
+    "name": "Haarsha Architects",
+    "url": "https://haarshaarchitects.com",
+    "tagline": "Architecture and interiors studio in Bengaluru",
+    "description": "Haarsha Architects is a Bengaluru architecture and interior design studio led by Harsha Ravindra Prasad. Homes, interiors, workplaces, hospitality and healthcare since 2017.",
+    "founded": 2017,
+    "teamSize": 15,
+    "projectsCount": "40+",
+    "address": {
+      "line1": "3004/1, 2nd Main Road, Siddanna Layout",
+      "line2": "Banashankari Stage II",
+      "city": "Bengaluru",
+      "region": "Karnataka",
+      "postcode": "560070",
+      "country": "IN",
+      "mapsUrl": "https://www.google.com/maps/search/?api=1&query=3004%2F1%2C+2nd+Main+Rd%2C+Siddanna+Layout%2C+Banashankari+Stage+II%2C+Bengaluru+560070"
+    },
+    "phone": "+91 96633 01111",
+    "phoneRaw": "+919663301111",
+    "whatsapp": "919663301111",
+    "email": "info@haarshaarchitects.com",
+    "careersEmail": "info@haarshaarchitects.com",
+    "hours": {
+      "text": "Monday to Saturday, 10 am to 7 pm",
+      "placeholder": true
+    },
+    "social": [
+      {
+        "name": "Instagram",
+        "url": "https://www.instagram.com/",
+        "placeholder": true
+      },
+      {
+        "name": "LinkedIn",
+        "url": "https://www.linkedin.com/",
+        "placeholder": true
+      }
+    ]
+  },
+  "enquiries": {
+    "_readme": "Leave supabaseUrl empty and the form sends the enquiry on WhatsApp instead. Fill both to save enquiries straight into Studio OS (see supabase/migrations/0002_website_enquiries.sql).",
+    "supabaseUrl": "https://ryfivuxwpicyznyfgjka.supabase.co",
+    "supabaseAnonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ5Zml2dXh3cGljeXpueWZnamthIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc5NDg2NTAsImV4cCI6MjExMzUyNDY1MH0.Yu2O-_QhQ2MINi1qYFTGxVJmmBN7qjOg0stp0kZLqbo"
+  },
+  "home": {
+    "title": "Houses, interiors and workplaces, designed in Bengaluru",
+    "intro": "Haarsha Architects is a studio of architects and designers led by Harsha Ravindra Prasad. Since 2017 we have designed homes, interiors, workplaces, clinics and hospitality projects across the city, with a taste for honest materials and new ways of building.",
+    "heroImage": "bv21",
+    "heroAlt": "Brick Veil, a four-storey brick house in HSR Layout by Haarsha Architects",
+    "heroCredit": "Brick Veil, HSR Layout. Photograph by Shamanth Patil",
+    "featured": [
+      "brick-veil",
+      "attavar-residence",
+      "studio-luxe"
+    ]
+  },
+  "principal": {
+    "name": "Harsha Ravindra Prasad",
+    "role": "Principal architect",
+    "image": "",
+    "imagePlaceholder": true,
+    "bio": [
+      "Harsha received his bachelor's in architecture from BMS School of Architecture in 2010. He interned with Pragrup and practised with Kabir Hira and Peddle Thorp Nadig before starting the studio in 2017.",
+      "His interest is design that explores lifestyle in necessity and luxury in the modern urban context. The studio is ambitious and experimental, and keeps trying new technology, materials and ways of building."
+    ]
+  },
+  "studio": {
+    "title": "A young studio with a close-knit team",
+    "text": [
+      "Named after its principal architect, Haarsha Architects was set up in 2017. A team of 15 architects and designers works out of our studio in Banashankari, and has completed over 40 projects of different scales and typologies.",
+      "We take on a small number of projects at a time so that the same people stay with a project from the first conversation to handover."
+    ],
+    "image": "at23",
+    "imageAlt": "Third-floor living room at Attavar Residence"
+  },
+  "team": [
+    {
+      "name": "Team member name",
+      "role": "Senior architect",
+      "placeholder": true
+    },
+    {
+      "name": "Team member name",
+      "role": "Project architect",
+      "placeholder": true
+    },
+    {
+      "name": "Team member name",
+      "role": "Interior designer",
+      "placeholder": true
+    },
+    {
+      "name": "Team member name",
+      "role": "Architect",
+      "placeholder": true
+    }
+  ],
+  "recognition": [
+    {
+      "year": "2025",
+      "title": "Award or publication name",
+      "by": "Publisher or jury",
+      "placeholder": true
+    },
+    {
+      "year": "2023",
+      "title": "Award or publication name",
+      "by": "Publisher or jury",
+      "placeholder": true
+    }
+  ],
+  "testimonials": [],
+  "_testimonials_example": {
+    "quote": "Use real words from a client, with their permission.",
+    "name": "Client name",
+    "project": "Project name"
+  },
+  "services": [
+    {
+      "slug": "homes",
+      "name": "Homes",
+      "text": "Independent houses and multi-generation family homes, from a 30 by 40 plot to large villas. We design the house, its interiors and its landscape together.",
+      "image": "bv20"
+    },
+    {
+      "slug": "interiors",
+      "name": "Interiors",
+      "text": "Apartments, retail and offices: space planning, joinery, lighting and finishes, with drawings detailed enough to build from without guesswork.",
+      "image": "sl04"
+    },
+    {
+      "slug": "commercial",
+      "name": "Workplaces and commercial",
+      "text": "Offices, mixed-use buildings and retail that work hard for their owners, from feasibility and approvals to site.",
+      "image": "sl01"
+    },
+    {
+      "slug": "hospitality-healthcare",
+      "name": "Hospitality and healthcare",
+      "text": "Boutique stays, clinics and diagnostic centres, where planning for people and services matters as much as the look.",
+      "image": "at33"
+    }
+  ],
+  "process": [
+    {
+      "name": "First conversation",
+      "text": "We meet, visit the site, and listen to how you live or work. You get an honest view of what is possible within your budget."
+    },
+    {
+      "name": "Concept",
+      "text": "Two or three directions as plans, sketches and 3D views, so you can choose with confidence."
+    },
+    {
+      "name": "Design development and approvals",
+      "text": "The chosen direction is worked out in detail with structural and services consultants, and drawings go in for sanction."
+    },
+    {
+      "name": "Working drawings",
+      "text": "Complete drawings for every trade: civil, electrical, plumbing, automation and interiors, issued in stages as site needs them."
+    },
+    {
+      "name": "On site to handover",
+      "text": "Regular site visits, every change recorded and confirmed, and a handover with as-built drawings."
+    }
+  ],
+  "fees": {
+    "title": "How our fees work",
+    "text": "Our fee is agreed at the start and paid in stages as the project moves forward, from appointment to handover. Every invoice is tied to a stage you can see. We will share an indicative fee after the first conversation."
+  },
+  "categories": [
+    "Residential",
+    "Interiors",
+    "Commercial",
+    "Hospitality",
+    "Healthcare",
+    "Institutional",
+    "Landscape"
+  ],
+  "projects": [
+    {
+      "slug": "brick-veil",
+      "code": "HA-18-004",
+      "name": "Brick Veil",
+      "category": "Residential",
+      "location": "HSR Layout, Bengaluru",
+      "year": "2021",
+      "siteArea": "2,400 sq ft",
+      "builtArea": "7,000 sq ft",
+      "status": "Completed",
+      "summary": "A four-storey home on a quadrilateral plot, wrapped in brick and liquid stone.",
+      "story": [
+        "The house sits on a quadrilateral plot in HSR Layout. Its brick envelope, which gives the house its name, filters light and street views while keeping the rooms behind it calm.",
+        "Brick and liquid stone carry through from the facade to the stair and living spaces, so the material reads the same inside and out."
+      ],
+      "storyPlaceholder": "A longer write-up from the studio: the brief, the family, the key design moves and the materials.",
+      "cover": "bv21",
+      "gallery": [
+        "bv21",
+        "bv20",
+        "bv19",
+        "bv05",
+        "bv03",
+        "bv13",
+        "bv22",
+        "bv07",
+        "bv16",
+        "bv26",
+        "bv28",
+        "bv32"
+      ],
+      "credits": "Photography: Shamanth Patil. Styling: Shruthi Rastogi.",
+      "card": "bv07"
+    },
+    {
+      "slug": "attavar-residence",
+      "code": "HA-19-002",
+      "name": "Attavar Residence",
+      "category": "Residential",
+      "location": "Banashankari 2nd Stage, Bengaluru",
+      "year": "2021",
+      "siteArea": "2,400 sq ft",
+      "builtArea": "9,000 sq ft",
+      "status": "Completed",
+      "summary": "A G+4 home for three generations, with a floor for each family and a shared top floor.",
+      "story": [
+        "The ground floor holds parking for five cars and a common lobby. Above it, the younger son, the elder son and the parents each have their own 2.5 BHK floor.",
+        "The top floor is shared by everyone: a home theatre, a terrace garden and a guest room."
+      ],
+      "storyPlaceholder": "How the family's brief shaped the stacking of floors, and the design of the shared spaces.",
+      "cover": "at13",
+      "gallery": [
+        "at36",
+        "at13",
+        "at00",
+        "at02",
+        "at05",
+        "at23",
+        "at17",
+        "at33",
+        "at35",
+        "at01",
+        "at37"
+      ],
+      "credits": "Photography courtesy of Haarsha Architects."
+    },
+    {
+      "slug": "studio-luxe",
+      "code": "HA-23-010",
+      "name": "Studio Luxe",
+      "category": "Interiors",
+      "location": "Bengaluru",
+      "year": "2025",
+      "siteArea": "",
+      "builtArea": "",
+      "areaPlaceholder": true,
+      "status": "Completed",
+      "summary": "A fashion store in exposed concrete and gold, with designer alcoves and a wooden colonnade.",
+      "story": [
+        "Exposed concrete walls are set against gold fixtures. Designer alcoves line the floor, a wooden colonnade frames the central lounge, and the trial rooms take on a vintage character."
+      ],
+      "storyPlaceholder": "The client, the brand, and how the store is planned around the way customers move through it.",
+      "cover": "sl04",
+      "gallery": [
+        "sl01",
+        "sl04",
+        "sl06",
+        "sl02",
+        "sl03",
+        "sl07",
+        "sl05",
+        "sl09",
+        "sl08"
+      ],
+      "credits": "Photography courtesy of Haarsha Architects."
+    },
+    {
+      "slug": "placeholder-commercial",
+      "code": "HA-XX-000",
+      "name": "Commercial project",
+      "category": "Commercial",
+      "location": "Bengaluru",
+      "year": "",
+      "status": "Completed",
+      "summary": "A real project goes here, with photographs.",
+      "story": [],
+      "cover": "",
+      "gallery": [],
+      "credits": "",
+      "placeholder": true
+    },
+    {
+      "slug": "placeholder-healthcare",
+      "code": "HA-XX-000",
+      "name": "Healthcare project",
+      "category": "Healthcare",
+      "location": "Bengaluru",
+      "year": "",
+      "status": "Completed",
+      "summary": "A real project goes here, with photographs.",
+      "story": [],
+      "cover": "",
+      "gallery": [],
+      "credits": "",
+      "placeholder": true
+    },
+    {
+      "slug": "placeholder-hospitality",
+      "code": "HA-XX-000",
+      "name": "Hospitality project",
+      "category": "Hospitality",
+      "location": "Karnataka",
+      "year": "",
+      "status": "In progress",
+      "summary": "A real project goes here, with photographs.",
+      "story": [],
+      "cover": "",
+      "gallery": [],
+      "credits": "",
+      "placeholder": true
+    }
+  ],
+  "careers": {
+    "intro": "We are always glad to hear from architects, interior designers and students who care about how buildings are made. Send your CV and a short portfolio (under 10 MB) to the email below.",
+    "roles": [
+      {
+        "name": "Project architect",
+        "type": "Full time, 3 to 6 years' experience",
+        "text": "Lead projects from design development to site, with the principal architect.",
+        "placeholder": true
+      },
+      {
+        "name": "Architecture intern",
+        "type": "6 months",
+        "text": "For students in their practical training semester.",
+        "placeholder": true
+      }
+    ]
+  },
+  "enquiryOptions": {
+    "projectTypes": [
+      "New home",
+      "Renovation or extension",
+      "Apartment or villa interiors",
+      "Office or workplace",
+      "Retail or showroom",
+      "Clinic or hospital",
+      "Hotel, resort or café",
+      "School or institution",
+      "Landscape",
+      "Something else"
+    ],
+    "timelines": [
+      "Ready to start now",
+      "In the next 3 months",
+      "In 3 to 6 months",
+      "Later this year or next",
+      "Just exploring"
+    ],
+    "budgets": [
+      "Under ₹50 lakh",
+      "₹50 lakh to ₹1 crore",
+      "₹1 to ₹3 crore",
+      "₹3 to ₹10 crore",
+      "Above ₹10 crore",
+      "Not sure yet"
+    ],
+    "sources": [
+      "Referral from someone we worked with",
+      "Instagram",
+      "Google",
+      "A publication",
+      "Saw one of our buildings",
+      "Other"
+    ]
+  }
+}

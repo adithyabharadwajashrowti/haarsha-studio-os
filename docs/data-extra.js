@@ -4,7 +4,7 @@
 // In DEMO mode these get sample records. In LIVE mode they start empty and fill from imports and WhatsApp.
 window.HA = window.HA || {};
 (function () {
-  HA.EXTRA_COLS = ['drawings', 'changes', 'questions', 'messages', 'groups', 'feestages', 'pcusage'];
+  HA.EXTRA_COLS = ['drawings', 'changes', 'questions', 'messages', 'groups', 'feestages', 'pcusage', 'pcdevices', 'sirooms', 'sitasks', 'siinsp', 'sievid', 'sifind', 'sidraw', 'simat'];
   HA.DISC = ['Architectural', 'Structural', 'Electrical', 'Plumbing', 'Automation', 'HVAC', 'Interior', 'Landscape'];
   HA.CH_STEPS = ['Logged', 'Client confirmed', 'Drawings revised', 'Verified at site'];
   HA.FEE_STD = [ // standard stage-wise schedule offered when a project has none
@@ -13,7 +13,8 @@ window.HA = window.HA || {};
     ['Site execution', 10, 'Construction / Site Execution'], ['Handover', 5, 'Completed']];
   // which category each PC app or site belongs to
   HA.PCCAT = { AutoCAD: 'Work', Revit: 'Work', SketchUp: 'Work', Lumion: 'Work', 'V-Ray': 'Work', Photoshop: 'Work', Excel: 'Work', Outlook: 'Work', 'Studio OS': 'Work', 'Google Drive': 'Work', Teams: 'Work',
-    'WhatsApp Web': 'WhatsApp', WhatsApp: 'WhatsApp', Instagram: 'Social', YouTube: 'Social', Facebook: 'Social', 'X (Twitter)': 'Social', Netflix: 'Social', Hotstar: 'Social', Chrome: 'Other', Spotify: 'Other', Amazon: 'Other', Flipkart: 'Other' };
+    Word: 'Work', PowerPoint: 'Work', OneNote: 'Work', Teams: 'Work', Zoom: 'Work', Acrobat: 'Work', Rhino: 'Work', '3ds Max': 'Work', Enscape: 'Work', Illustrator: 'Work', InDesign: 'Work', Tally: 'Work', AnyDesk: 'Work', 'File Explorer': 'Work', Gmail: 'Work', 'Google Maps': 'Work', 'Design reference': 'Work', 'AI assistant': 'Work', Banking: 'Work', Notepad: 'Work',
+    'WhatsApp Web': 'WhatsApp', WhatsApp: 'WhatsApp', Telegram: 'WhatsApp', Instagram: 'Social', YouTube: 'Social', Facebook: 'Social', 'X (Twitter)': 'Social', Netflix: 'Social', Hotstar: 'Social', 'Prime Video': 'Social', Reddit: 'Social', Snapchat: 'Social', LinkedIn: 'Other', Pinterest: 'Other', Myntra: 'Other', VLC: 'Other', Windows: 'Other', Chrome: 'Other', Spotify: 'Other', Amazon: 'Other', Flipkart: 'Other' };
   HA.pcCat = app => HA.PCCAT[app] || 'Other';
 
   HA.extraSeed = function () {
@@ -113,11 +114,17 @@ window.HA = window.HA || {};
         pcusage.push({ id: 'pc-' + u + '-' + iso(dt), date: iso(dt), who: u, pc: 'PC-' + u.slice(1).padStart(2, '0'), first: hm(start), last: hm(end), apps });
       });
     }
-    return { drawings, changes, questions, messages, groups, feestages, pcusage };
+    const pcdevices = people.map((u, k) => ({ id: 'dev-' + u, name: 'PC-' + u.slice(1).padStart(2, '0'), who: u, users: {}, tokenHash: '', active: true, created: D(-40), lastSeen: k === 3 ? DT(-2, '18:40') : DT(0, '17:55'), lastUser: '', agent: 'pc-agent 1.0.0' }));
+    return { drawings, changes, questions, messages, groups, feestages, pcusage, pcdevices };
   };
 
   // Adds any missing new collections to an existing database. Demo data in DEMO mode, empty in LIVE mode.
   HA.addExtras = function (DB) {
+    // Site Intelligence collections (site-data.js): sample inspections in DEMO mode, empty in LIVE mode
+    if (HA.SI && HA.SI.COLS.some(k => !Array.isArray(DB[k]))) {
+      if (HA.mode === 'live') HA.SI.COLS.forEach(k => { if (!Array.isArray(DB[k])) DB[k] = []; });
+      else HA.SI.demoSeed(DB);
+    }
     let ex = null;
     HA.EXTRA_COLS.forEach(k => {
       if (Array.isArray(DB[k])) return;

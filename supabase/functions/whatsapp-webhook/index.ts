@@ -39,7 +39,7 @@ async function getRec(collection: string, id: string): Promise<Rec | null> {
 // ---------- signature check ----------
 async function validSignature(raw: string, header: string | null): Promise<boolean> {
   const secret = env("WA_APP_SECRET");
-  if (!secret) return true; // not configured yet (setup phase)
+  if (!secret) return false; // not configured yet: refuse everything rather than accept unsigned messages
   if (!header?.startsWith("sha256=")) return false;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw)));

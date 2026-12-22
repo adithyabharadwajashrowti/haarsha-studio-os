@@ -8,8 +8,8 @@
   const HA = (window.HA = window.HA || {});
   HA.mode = LIVE ? 'live' : 'demo';
 
-  const BASE = ['data.js', 'data-extra.js', 'photos.js'];
-  const APP = ['core.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'ui.js', 'boot.js', 'theme.js', 'photo-ui.js', 'assistant.js', 'live-ui.js'];
+  const BASE = ['data.js', 'site-data.js', 'data-extra.js', 'photos.js'];
+  const APP = ['core.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'ui.js', 'boot.js', 'theme.js', 'photo-ui.js', 'assistant.js', 'site.js', 'app.js', 'live-ui.js'];
   const SB_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
   const META = ['resolved', 'assigned', 'settings'];   // non-array values shared by the studio
   const LOCAL = ['read'];                              // per-person values kept in this browser
@@ -199,6 +199,7 @@
         return;
       }
       HA.member = member;
+      if (member.role === 'Site Inspector') { location.replace('inspect.html'); return; }
       const rows = await fetchRecords(sb);
       window.HA_PRELOAD = buildDB(rows, member);
       HA.live = makeSync(sb, member, rows);

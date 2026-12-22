@@ -5,7 +5,7 @@ kinds: text, num, money, pct, date, yn, choice, list, id
 STAGES = ['New Inquiry', 'Initial Consultation', 'Concept Development', 'Schematic Design', 'Design Development', 'Detailed Drawings',
           'Client Approval', 'Statutory Approvals', 'Tendering', 'Construction / Site Execution', 'Completed', 'On Hold']
 ROLES = ['Principal Architect', 'Studio Administrator', 'Senior Architect', 'Project Architect', 'Junior Architect', 'Interior Designer',
-         'Drafting Team', 'Accounts Manager', 'Marketing Team']
+         'Drafting Team', 'Accounts Manager', 'Marketing Team', 'Site Inspector']
 CATS = ['Residential', 'Interior Design', 'Commercial', 'Institutional', 'Landscape', 'Hospitality', 'Healthcare']
 CONTACT_CATS = ['Existing Client', 'Prospective Client', 'Property Owner', 'Developer', 'Consultant', 'Contractor', 'Vendor', 'Supplier', 'Business Partner']
 TASK_STATUS = ['To do', 'In progress', 'In review', 'Done']

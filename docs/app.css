@@ -1,0 +1,73 @@
+/* App shell: phone layout, bottom tab bar, sheets, and the desktop project header */
+#tabbar{display:none}
+main.enter{animation:pgin .22s var(--ease,ease) both}
+@keyframes pgin{from{opacity:.001;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){main.enter{animation:none}}
+
+/* ---------- desktop: project header with the title above the fold ---------- */
+@media(min-width:1100px){
+  .whero{display:grid!important;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:0 44px;align-items:stretch;margin:6px 0 26px}
+  .whero .img{order:0!important;height:auto!important;min-height:280px;max-height:360px;margin:0!important;border-radius:var(--r)!important;overflow:hidden}
+  .whero>div:first-child{border-bottom:0!important;padding:18px 0 0!important;grid-template-columns:1fr!important;align-content:end}
+  .whero>div:first-child>.row:last-child{grid-column:1!important;grid-row:auto!important;margin-top:18px!important}
+  .whero h1{font-size:clamp(44px,4.4vw,72px)!important}
+}
+
+/* ---------- phones ---------- */
+@media(max-width:760px){
+  body{padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+  #tabbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:58;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+  #tabbar a,#tabbar button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;border:0;background:none;color:var(--mute);font:inherit;font-size:11px;letter-spacing:.02em;text-decoration:none;-webkit-tap-highlight-color:transparent;cursor:pointer}
+  #tabbar .ic svg{width:23px;height:23px}
+  #tabbar .on{color:var(--ink)}
+  #tabbar .on::before{content:"";position:absolute;top:-7px;left:30%;right:30%;height:2px;background:var(--ink);border-radius:2px}
+  #tabbar b{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--clay);color:#fff;font:600 10.5px/18px var(--sans);text-align:center}
+  #tabbar b.crit{background:var(--red)}
+  #tabbar .tbnew{align-self:center;justify-self:center;width:54px;height:54px;min-height:0;border-radius:50%;background:var(--ink);color:var(--bg);box-shadow:0 6px 18px rgb(0 0 0/.22)}
+  #tabbar .tbnew .ic svg{width:26px;height:26px}
+  #tabbar a:active,#tabbar button:active{transform:scale(.94)}
+
+  /* top bar: brand on the left, search, bell, profile */
+  .topbar{position:sticky;top:0;z-index:40;padding-top:max(8px,env(safe-area-inset-top));gap:8px;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  .topbar .mobnav,.topbar #acbtn,.topbar .qc:has(#qcbtn),.topbar a.iconbtn{display:none!important}
+  .topbar::before{content:"HAARSHA";font-family:var(--sans);letter-spacing:.32em;font-size:12px;font-weight:500;color:var(--ink);margin-right:auto;padding-left:2px}
+  .topbar .search{flex:0 0 44px;width:44px;min-height:44px;padding:0;justify-content:center;cursor:pointer;order:1}
+  .topbar .search input{position:absolute;opacity:0;pointer-events:none;width:0}
+  .topbar .search.open{position:absolute;left:12px;right:12px;top:max(8px,env(safe-area-inset-top));width:auto;flex:none;z-index:5;background:var(--card);padding:0 12px;justify-content:flex-start;box-shadow:0 10px 30px rgb(0 0 0/.12)}
+  .topbar .search.open input{position:static;opacity:1;pointer-events:auto;width:auto;font-size:16px}
+  .topbar .search .sres{left:0;right:0;width:auto}
+  .tbtns{order:2}
+
+  /* demo notice: one line */
+  .demobar{padding:8px 16px;font-size:12px}
+  .demobar span{font-size:0}.demobar span::after{content:attr(data-short);font-size:12px}
+
+  /* ask button sits above the tab bar */
+  #askfab{bottom:calc(80px + env(safe-area-inset-bottom))!important;right:14px!important;height:44px;padding:0 16px 0 14px}
+  #toast{bottom:calc(84px + env(safe-area-inset-bottom))!important}
+  #installbar{bottom:calc(80px + env(safe-area-inset-bottom))}
+
+  /* rows of tabs, chips and segments scroll sideways instead of wrapping */
+  .seg,.seg.chips,.tabs,.sinav,.tools .seg{display:flex!important;flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;max-width:100%}
+  .seg::-webkit-scrollbar,.tabs::-webkit-scrollbar{display:none}
+  .seg button,.seg a,.tabs button,.tabs a{flex:none!important;white-space:nowrap}
+  .tools{flex-wrap:wrap;gap:8px}
+
+  /* pop-ups slide up from the bottom */
+  .ov:not(.dr){align-items:flex-end!important;padding:0!important}
+  .ov:not(.dr) .mo.sheet{width:100%!important;max-width:none!important;max-height:88dvh;border-radius:18px 18px 0 0!important;margin:0!important;padding:26px 20px calc(22px + env(safe-area-inset-bottom))!important;animation:shin .24s var(--ease,ease) both}
+  .ov:not(.dr) .mo.sheet::before{content:"";position:absolute;top:8px;left:50%;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:var(--line2)}
+  .ov.dr .mo{width:100%!important;max-width:none!important;border-radius:0!important}
+  .fg{grid-template-columns:1fr!important}
+  .fg input,.fg select,.fg textarea{font-size:16px}  /* no zoom on focus in iOS */
+  .btn{min-height:44px}
+  @keyframes shin{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+}
+@media(max-width:760px) and (prefers-reduced-motion:reduce){.ov:not(.dr) .mo.sheet{animation:none}}
+
+/* the "New" sheet */
+.qsheet{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.qsheet button,.qsheet a{display:flex;align-items:center;gap:10px;min-height:56px;padding:10px 12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:14.5px;text-align:left;border-radius:var(--r);text-decoration:none;cursor:pointer}
+.qsheet button:hover,.qsheet a:hover{border-color:var(--line2);background:var(--stone)}
+.qsheet .ic{color:var(--clay);flex:none}
+@media(min-width:761px){.qsheet{grid-template-columns:repeat(3,1fr)}}

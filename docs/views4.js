@@ -197,6 +197,80 @@
   HA.A.pccsv = () => { const D = db(); HA.copy(HA.csv([['Date', 'Person', 'PC', 'Login', 'Logout', 'App', 'Category', 'Minutes']].concat(D.pcusage.flatMap(r => Object.entries(r.apps).map(([a, m]) => [r.date, HA.pname(r.who), r.pc, r.first, r.last, a, HA.pcCat(a), m])))), 'PC usage'); };
   document.addEventListener('change', e => { if (e.target.id === 'pcwho') { HA.ui.pc.who = e.target.value; HA.render(); } });
 
+  // ---------- office PCs: the recording app on each PC ----------
+  const NOTICE = `Notice to the studio team: use of office computers
+
+From [date], the studio's office PCs run a small Studio OS app that records which programs are in use and for how long (for example AutoCAD, Excel or a web browser), a few known websites (for example Instagram, YouTube or WhatsApp Web), and the first and last activity each day.
+
+It does not take screenshots, record keystrokes, read window titles, files, emails or messages, or record anything on personal phones.
+
+Why: to understand how studio time is spent, plan workloads and keep office PCs for work.
+
+Who sees it: only the principal architect and the studio administrator.
+
+How long it is kept: [12 months], then deleted.
+
+A small icon in the taskbar shows whenever the app is running. Questions: speak to [name].
+
+I have read and understood this notice.
+Name:                     Signature:                     Date:`;
+  const seenLabel = d => {
+    if (!d.lastSeen) return ['Waiting for first report', 'w'];
+    const mins = (Date.now() - new Date(d.lastSeen).getTime()) / 6e4;
+    if (mins < 20) return ['Reporting now', 'ok'];
+    if (d.lastSeen.slice(0, 10) === HA.today()) return ['Reported today, ' + d.lastSeen.slice(11, 16), 'ok'];
+    return ['Last report ' + HA.fd(d.lastSeen.slice(0, 10)), 'w'];
+  };
+  const usersText = u => Object.entries(u || {}).map(([w, t]) => `${w} = ${HA.pname(t) || t}`).join('\n');
+  const parseUsers = txt => {
+    const out = {}, bad = [];
+    String(txt || '').split(/\n|,/).map(l => l.trim()).filter(Boolean).forEach(l => {
+      const [w, p] = l.split(/=|:/).map(x => (x || '').trim());
+      const m = db().team.find(t => t.id === p || t.name.toLowerCase() === (p || '').toLowerCase() || t.name.split(' ')[0].toLowerCase() === (p || '').toLowerCase());
+      if (w && m) out[w.toLowerCase()] = m.id; else bad.push(l);
+    });
+    return { out, bad };
+  };
+  const newToken = () => { const b = new Uint8Array(24); crypto.getRandomValues(b); return 'sos_' + btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const sha256 = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const showToken = (d, tok) => HA.openPanel(`<h2>Device token for ${esc(d.name)}</h2>
+    <p>Copy this now. For safety it is shown only once; if it's lost, make a new one.</p>
+    <p><input readonly value="${esc(tok)}" style="width:100%;font-family:monospace;font-size:14px" onfocus="this.select()" aria-label="Device token"></p>
+    <div class="row"><button class="btn" data-a="pctokcopy" data-t="${esc(tok)}">Copy token</button><button class="btn g" data-a="close">Done</button></div>
+    <h3 style="margin-top:20px">Install on ${esc(d.name)}</h3>
+    <ol class="note" style="padding-left:18px;line-height:1.7"><li>Copy the <b>pc-agent</b> folder to the PC (USB or shared drive).</li><li>Double-click <b>install.cmd</b> and allow administrator access.</li><li>Paste this token when asked.</li><li>Sign out and back in. Within 5 minutes this PC shows as reporting here.</li></ol>`);
+  HA.A.pctokcopy = el => HA.copy(el.dataset.t, 'Device token');
+  const pcForm = d => HA.form(d ? 'Edit ' + d.name : 'Add an office PC', [
+    { k: 'name', l: 'PC name', req: 1, def: 'PC-' + String(db().pcdevices.length + 1).padStart(2, '0') },
+    { k: 'who', l: 'Used by', t: 'select', o: HA.oTeam(), blank: 'Shared PC: decide by Windows user' },
+    { k: 'users', l: 'Shared PC only: Windows user name = person, one per line (e.g. ananya = Ananya)', t: 'textarea' }
+  ], d ? Object.assign({}, d, { users: usersText(d.users) }) : null, o => {
+    const u = parseUsers(o.users);
+    if (u.bad.length) { HA.$('ferr').textContent = 'Could not match: ' + u.bad.join(', ') + '. Use a team member\'s first name.'; return false; }
+    if (!o.who && !Object.keys(u.out).length) { HA.$('ferr').textContent = 'Choose who uses this PC, or list the Windows users.'; return false; }
+    if (d) { Object.assign(d, { name: o.name, who: o.who, users: u.out }); return; }
+    if (!(window.crypto && crypto.subtle)) { HA.$('ferr').textContent = 'This browser cannot create a secure token here. Open Studio OS over https.'; return false; }
+    const tok = newToken(), rec = { id: HA.nid('dev'), name: o.name, who: o.who, users: u.out, tokenHash: '', active: true, created: HA.today(), lastSeen: '', lastUser: '', agent: '' };
+    sha256(tok).then(h => { rec.tokenHash = h; db().pcdevices.push(rec); HA.act('team', 'Office PC added: ' + rec.name, ''); HA.save(); HA.render(); showToken(rec, tok); });
+  }, { del: d ? () => { db().pcdevices = db().pcdevices.filter(x => x.id !== d.id); HA.toast(d.name + ' removed. Its token no longer works.'); } : null, save: d ? 'Save' : 'Add PC and create token' });
+  HA.A.pcadd = () => pcForm(null);
+  HA.A.pcedit = el => pcForm(db().pcdevices.find(x => x.id === el.dataset.id));
+  HA.A.pcretoken = el => {
+    const d = db().pcdevices.find(x => x.id === el.dataset.id), tok = newToken();
+    if (!(window.crypto && crypto.subtle)) { HA.toast('Open Studio OS over https to create tokens.'); return; }
+    sha256(tok).then(h => { d.tokenHash = h; HA.save(); HA.render(); showToken(d, tok); HA.toast('New token made. The old one stops working now.'); });
+  };
+  HA.A.pcnotice = () => HA.copy(NOTICE, 'Staff notice');
+  const devicesCard = () => {
+    const L = db().pcdevices || [];
+    return `<div class="card" style="margin-top:18px"><h2>Office PCs <button data-a="pcadd">+ Add a PC</button></h2>
+    <p class="note" style="margin-top:0">Each PC runs the Studio OS recording app and reports every 5 minutes. It records apps and a few known websites, never screenshots, keystrokes, window titles or messages.</p>
+    ${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>PC</th><th>Used by</th><th>Status</th><th></th></tr></thead><tbody>${L.map(d => { const [t, c] = seenLabel(d); const ux = Object.keys(d.users || {}); return `<tr><td>${esc(d.name)}</td><td>${d.who ? esc(HA.pname(d.who)) : ''}${ux.length ? `<div class="note">${ux.length} Windows user${ux.length > 1 ? 's' : ''} mapped</div>` : ''}</td><td>${chip(t, c)}</td><td style="white-space:nowrap"><button class="btn s g" data-a="pcedit" data-id="${d.id}">Edit</button> <button class="btn s g" data-a="pcretoken" data-id="${d.id}">New token</button></td></tr>`; }).join('')}</tbody></table></div>` : empty('No PCs added yet. Add each office PC to get its install token.')}
+    <div class="row" style="margin-top:12px"><button class="btn g" data-a="pcnotice">Copy the staff notice</button><span class="note">Share it with the team and get it signed before installing.</span></div></div>`;
+  };
+  const basePcs = HA.V.pcs;
+  HA.V.pcs = () => basePcs() + devicesCard();
+
   // ---------- Action Centre: new alerts ----------
   const base = HA.actionItems;
   HA.CATS_A.splice(2, 0, 'Site and drawings');
@@ -221,6 +295,11 @@
     if (HA.can('finance')) D.feestages.forEach(f => {
       if (HA.feeStatus(f) !== 'Claimable') return; const p = HA.proj(f.pid); if (!p) return;
       add({ key: 'fee:' + f.id, cat: 'Financial follow-ups', pri: f.amount >= 500000 ? 1 : 2, pid: f.pid, owner: HA.ACC(), what: `${HA.inr(f.amount)} can be billed on ${p.name}`, why: `“${f.stage}” (${f.pct}% of the fee) became claimable when the project reached ${f.trigger.toLowerCase()}. No invoice raised yet.`, who: `${HA.pname(HA.ACC())} raises invoices`, action: 'Raise the invoice', urgency: 'Ready to bill', btns: [['fsinvoice', 'Raise invoice', f.id], ['resolve', 'Not yet']] });
+    });
+    if (boss) (D.pcdevices || []).forEach(d => {
+      if (!d.lastSeen || d.active === false) return;
+      const days = -HA.days(d.lastSeen.slice(0, 10)); if (days < 2) return;
+      add({ key: 'pcoff:' + d.id + ':' + d.lastSeen.slice(0, 10), cat: 'Team escalations', pri: 2, owner: HA.P0(), what: `${d.name} hasn't reported for ${days} days`, why: `The Studio OS app on ${d.name}${d.who ? ' (' + HA.pname(d.who) + ')' : ''} last reported on ${HA.fd(d.lastSeen.slice(0, 10))}. The PC may be off, or the app may have been closed or removed.`, who: d.who ? HA.pname(d.who) + ' uses it' : 'Shared PC', action: 'Check the PC', urgency: 'Since ' + HA.fd(d.lastSeen.slice(0, 10)), btns: [['resolve', 'Mark resolved']] });
     });
     const mine = boss ? X : X.filter(i => i.owner === me);
     return I.concat(mine).sort((a, b) => a.pri - b.pri || a.cat.localeCompare(b.cat));

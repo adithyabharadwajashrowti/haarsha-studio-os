@@ -1,0 +1,3 @@
+User-agent: *
+Disallow: /
+Sitemap: https://haarshaarchitects.com/sitemap.xml

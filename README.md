@@ -1,9 +1,18 @@
-# Haarsha Studio OS: live version
+# Haarsha Architects: website and Studio OS
+
+This repository holds two things:
+
+- **`website/`:** the refurbished public site for haarshaarchitects.com. See `website/README.md`.
+- **`docs/`:** Studio OS, the studio's dashboard, described below. GitHub Pages serves this folder.
+
+Website enquiries flow straight into the dashboard: see `supabase/migrations/0002_website_enquiries.sql`.
+
+# Studio OS: live version
 
 The dashboard for Haarsha Architects. It runs in two modes:
 
-- **Demo mode** (default): `app/config.js` is empty. The app uses sample data saved in the browser. This is what's on GitHub Pages today.
-- **Live mode**: fill in the Supabase URL and key in `app/config.js`. People sign in, all data is shared across phones, laptops and office PCs, changes show up for everyone within a second, and every change is recorded in an audit log.
+- **Demo mode** (default): `docs/config.js` is empty. The app uses sample data saved in the browser. This is what's on GitHub Pages today.
+- **Live mode**: fill in the Supabase URL and key in `docs/config.js`. People sign in, all data is shared across phones, laptops and office PCs, changes show up for everyone within a second, and every change is recorded in an audit log.
 
 The app is the same in both modes, so the switch is one file.
 
@@ -11,13 +20,18 @@ The app is the same in both modes, so the switch is one file.
 
 | Path | What it is |
 |---|---|
-| `app/` | The website: plain HTML, CSS and JavaScript, no build step. Deploy this folder. |
-| `app/config.js` | The only file to edit when going live. |
-| `app/live.js` | Sign-in, loading the studio's data, saving changes, realtime updates. |
-| `app/data-extra.js`, `app/views4.js` | Added after the meeting: drawing register (released vs built at site), site changes, WhatsApp feed and open questions, fee schedule and fee claimability, office PC reports, new Action Centre alerts. |
+| `docs/` | The website: plain HTML, CSS and JavaScript, no build step. Deploy this folder. |
+| `docs/config.js` | The only file to edit when going live. |
+| `docs/live.js` | Sign-in, loading the studio's data, saving changes, realtime updates. |
+| `docs/data-extra.js`, `docs/views4.js` | Added after the meeting: drawing register (released vs built at site), site changes, WhatsApp feed and open questions, fee schedule and fee claimability, office PC reports, new Action Centre alerts. |
 | `supabase/migrations/0001_studio_os.sql` | The database: tables, access rules by role, audit log, realtime. |
 | `supabase/seed_members.sql` | Who can sign in (example). |
 | `supabase/functions/whatsapp-webhook/` | Receives WhatsApp group messages and files them into the right project. |
+| `pc-agent/` | The Windows app for office PCs that feeds the Office PCs reports. |
+| `docs/site.js`, `docs/site-data.js`, `docs/site.css` | Site Intelligence: the project tab for rooms, workflows, inspections, AI findings, evidence, drawings, materials and reports. See `SITE-INTELLIGENCE.md`. |
+| `docs/inspect.html`, `docs/inspect.js` | The inspector's phone app: guided camera inspections that keep working offline. |
+| `supabase/migrations/0005_site_intelligence.sql` | Site Intelligence permissions, the Site Inspector role and private evidence storage. |
+| `supabase/functions/site-analyze/` | The AI that reads inspection evidence, drawings and delivery challans. |
 | `templates/Studio OS - data templates.xlsx` | The workbook the studio fills in. |
 | `tools/import_studio.py` | Checks the filled workbook and loads it into the database. |
 | `tools/make_templates.py`, `tools/sheets.py` | Rebuilds the workbook if columns change. |
@@ -28,10 +42,10 @@ Create every account in the **studio's name**, with you added as an admin.
 
 ### 1. Database (about 15 minutes)
 1. Create a Supabase project. Region: **Mumbai (ap-south-1)**. Plan: Pro.
-2. **SQL Editor:** paste and run `supabase/migrations/0001_studio_os.sql`. Running it again is safe.
+2. **SQL Editor:** paste and run the files in `supabase/migrations/` in order, `0001` to `0005`. Running them again is safe.
 3. **Authentication → Sign In / Providers:** turn **off** "Allow new users to sign up". Only invited people get in.
 4. **Authentication → URL configuration:** set Site URL to the dashboard address (e.g. `https://dashboard.haarshaarchitects.com`).
-5. **Project settings → API:** copy the Project URL and the `anon` key into `app/config.js`. The anon key is safe in the website, because the database rules decide what each person can see. **Never put the `service_role` key in the website.**
+5. **Project settings → API:** copy the Project URL and the `anon` key into `docs/config.js`. The anon key is safe in the website, because the database rules decide what each person can see. **Never put the `service_role` key in the website.**
 
 ### 2. Load the studio's data
 1. Send the studio `templates/Studio OS - data templates.xlsx`. If they send their own Excel or Tally exports instead, copy the data into the template.
@@ -58,7 +72,7 @@ Create every account in the **studio's name**, with you added as an admin.
 1. Push this folder to GitHub.
 2. In Cloudflare Pages, connect the repository:
    - Build command: none
-   - Output directory: `app`
+   - Output directory: `docs`
 3. Add the custom domain `dashboard.haarshaarchitects.com`. Cloudflare gives you one DNS record to add at the domain registrar.
 
 ### 5. WhatsApp (after Meta business verification)
@@ -82,11 +96,10 @@ Create every account in the **studio's name**, with you added as an admin.
 6. Messages from a group that isn't linked are kept in the `wa_inbox` table with the error "unmapped group", so nothing is lost.
 
 ### 6. Office PC reports
-Install the monitoring tool (DeskTime or ActivTrak) on the office PCs. Staff must be told in writing first. Export per-app usage as CSV with the columns `Date, Person ID, App, Minutes` (optionally `PC, First, Last`), then load it:
-```
-python tools/import_studio.py --pc usage.csv --team-ids tm-ananya,tm-vikram --push
-```
-The "Office PCs" page (visible to Harsha and the administrator only) then shows day, week and month reports.
+The studio's own PC agent is in `pc-agent/`. There are no licence fees. Run `0003_pc_agent.sql` and `0004_hardening.sql`, then follow `pc-agent/README.md`:
+1. Add each PC in Studio OS → Office PCs.
+2. Run `install.cmd` on that PC and paste its token.
+3. Share the staff notice with the team, and get it signed, before installing.
 
 ## Who sees what
 

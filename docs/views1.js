@@ -168,7 +168,7 @@
   HA.A.calnav = el => { const v = +el.dataset.id, a = HA.ui.cal.anchor ? HA.pd(HA.ui.cal.anchor) : new Date(); if (!v) HA.ui.cal.anchor = ''; else { const step = HA.ui.cal.view === 'week' && location.hash === '#calendar' ? 7 : HA.ui.cal.view === 'day' && location.hash === '#calendar' ? 1 : 0; if (step) { a.setDate(a.getDate() + v * step); } else { a.setDate(1); a.setMonth(a.getMonth() + v); } HA.ui.cal.anchor = HA.iso(a); } HA.render(); };
 
   // ---------- project workspace ----------
-  const WTABS = [['overview', 'Overview'], ['client', 'Client'], ['design', 'Design development'], ['tasks', 'Tasks'], ['milestones', 'Milestones'], ['team', 'Team'], ['appts', 'Appointments'], ['visits', 'Site visits'], ['changes', 'Site changes'], ['drawreg', 'Drawing register'], ['wa', 'WhatsApp'], ['docs', 'Documents'], ['fees', 'Fee schedule', 'finance'], ['finance', 'Financials', 'finance'], ['activity', 'Activity']];
+  const WTABS = [['overview', 'Overview'], ['client', 'Client'], ['design', 'Design development'], ['tasks', 'Tasks'], ['milestones', 'Milestones'], ['team', 'Team'], ['appts', 'Appointments'], ['visits', 'Site visits'], ['site', 'Site Intelligence'], ['changes', 'Site changes'], ['drawreg', 'Drawing register'], ['wa', 'WhatsApp'], ['docs', 'Documents'], ['fees', 'Fee schedule', 'finance'], ['finance', 'Financials', 'finance'], ['activity', 'Activity']];
   HA.V.project = id => {
     const D = db(), p = HA.proj(id); if (!p) return ph('Project not found', '<a href="#projects">Back to the tracker</a>');
     const tab = HA.ui.ws[id] || 'overview', c = HA.contact(p.client), pr = HA.progress(p), fin = HA.projFin(p);
