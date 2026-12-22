@@ -3,3 +3,4 @@ records.json
 *.filled.xlsx
 .env
 __pycache__/
+website/dist/
