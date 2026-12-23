@@ -33,6 +33,10 @@ The **site inspection app** (`inspect.html`) installs the same way on the inspec
 
 Nothing here overwrites what is already in Studio OS. Run `tools/backup.sql` (with today's date in the names) before each import.
 
+**In the app (recommended):** Studio OS → Settings → *Import the studio workbook* (principal or admin only). Choose the filled-in workbook, press *Check the workbook*, fix anything listed under problems, read *Worth checking*, look through the preview, then *Load*. Every import is listed in the *Import log* in Settings, with *Undo…* (removes only records nobody has edited since). The app and the command line below use exactly the same rules and produce the same records.
+
+**From the command line (alternative):**
+
 1. **Check the workbook:** `python tools/import_studio.py filled.xlsx`. Fix everything under "Problems"; read "Worth checking" (likely duplicate clients, projects without fees, missing emails).
 2. **Write the batch:** `python tools/import_studio.py filled.xlsx --sql load/`. Open `load/preview/` to see every record exactly as it will be loaded.
 3. **Preview against the live database:** run `load/00-preview.sql` (read-only). It lists anything that already exists; those records are left as they are.

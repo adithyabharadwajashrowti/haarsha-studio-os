@@ -64,3 +64,11 @@ td.num,th.num{font-variant-numeric:tabular-nums}
 
 /* link-style buttons inside lists (document revisions) */
 .list .lnk{background:none;border:0;padding:0 2px;min-height:0;color:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer;font:inherit}
+
+/* workbook import */
+.okbox{border-left:3px solid var(--sage, #57735c);background:var(--stone);padding:10px 14px;font-size:14px;border-radius:0 8px 8px 0}
+.implist{margin:8px 0 0;padding-left:18px;max-height:220px;overflow:auto}
+.implist li{margin:2px 0;font-size:13.5px}
+.impd{border:1px solid var(--line);border-radius:8px;margin:0 0 8px;background:var(--bg)}
+.impd>summary{cursor:pointer;padding:10px 12px;font-weight:500;min-height:24px}
+.impd .scroll{padding:0 12px 10px}

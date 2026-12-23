@@ -148,7 +148,7 @@
   HA.fieldErr = (el, msg) => {
     const f = $('mf'); f?.querySelectorAll('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid')); f?.querySelectorAll('.ferrf').forEach(x => x.remove());
     if (el) { el.setAttribute('aria-invalid', 'true'); const m = document.createElement('span'); m.className = 'ferrf'; m.id = el.id + '_err'; m.textContent = msg; el.setAttribute('aria-describedby', m.id); el.insertAdjacentElement('afterend', m); el.focus(); el.scrollIntoView?.({ block: 'center' }); el.addEventListener('input', () => { el.removeAttribute('aria-invalid'); m.remove(); }, { once: true }); }
-    $('ferr').textContent = msg;
+    const sum = $('ferr'); if (sum) sum.textContent = msg;   // forms outside HA.form have no summary line
   };
   HA.form = (title, fields, data, onSave, o = {}) => {
     HA.openPanel(`<h2>${esc(title)}</h2>${o.sub ? `<p class="muted" style="margin:0">${o.sub}</p>` : ''}<form id="mf" novalidate><div class="fg">${fields.map(f => field(f, data?.[f.k])).join('')}</div><div class="ferr" id="ferr"></div><div class="row"><button class="btn" type="submit">${esc(o.save || 'Save')}</button><button class="btn g" type="button" data-a="close">Cancel</button>${o.del ? '<button class="btn d" type="button" id="mfdel" style="margin-left:auto">Delete</button>' : ''}</div></form>`, { wide: o.wide });

@@ -379,13 +379,17 @@ def main():
                     f"  (select count(*) from public.records where data ->> '_import' = {q(batch)}) || ' records loaded'\n"
                     f"on conflict (id) do nothing;\n")
         with open(os.path.join(a.sql, f'undo-{batch}.sql'), 'w', encoding='utf-8') as f:
-            f.write(f"-- Undo import {batch}. Removes only records this import created that nobody has edited in the app since.\n"
+            # "unchanged since the import" = not updated after the batch's log entry, which zz-log.sql writes last
+            cut = f"(select created_at from public.import_batches where id = {q(batch)})"
+            f.write(f"-- Undo import {batch}. Removes only records this import created that nobody has edited in Studio OS since.\n"
                     f"-- Check first (read-only):\n"
-                    f"select collection, count(*) filter (where updated_by is null) as will_be_removed, count(*) filter (where updated_by is not null) as edited_so_kept\n"
+                    f"select collection, count(*) filter (where updated_at <= {cut}) as will_be_removed,\n"
+                    f"       count(*) filter (where updated_at > {cut}) as edited_so_kept\n"
                     f"from public.records where data ->> '_import' = {q(batch)} group by 1 order by 1;\n\n"
                     f"-- Then, only with the studio's go-ahead (every removed record stays in audit_log and can be restored from it):\n"
-                    f"-- delete from public.records where data ->> '_import' = {q(batch)} and updated_by is null;\n"
-                    f"-- update public.import_batches set status = 'rolled back' where id = {q(batch)};\n")
+                    f"-- delete from public.records where data ->> '_import' = {q(batch)} and updated_at <= {cut};\n"
+                    f"-- update public.import_batches set status = 'rolled back', note = 'Undone' where id = {q(batch)};\n"
+                    f"-- The same undo is available in Studio OS: Settings, Import log, Undo.\n")
         if team:
             T = [t for t in team.values() if t['email']]
             if T:
