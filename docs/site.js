@@ -159,7 +159,7 @@
     const p = HA.proj(el.dataset.id), D = db(), R = D.sirooms.filter(r => r.pid === p.id);
     const insps = D.team.filter(t => t.role === 'Site Inspector').concat(D.team.filter(t => t.role !== 'Site Inspector'));
     HA.form('Schedule inspection', [
-      { k: 'date', l: 'Date', t: 'date', req: 1, def: (() => { const d = new Date(); d.setDate(d.getDate() + 1); return HA.iso(d); })() },
+      { k: 'date', l: 'Date', t: 'date', req: 1, def: (() => { const d = HA.pd(HA.today()); d.setDate(d.getDate() + 1); return HA.iso(d); })() },   // tomorrow in Indian time
       { k: 'inspector', l: 'Inspector', t: 'select', o: insps.map(t => [t.id, `${t.name} (${t.role})`]), req: 1 },
       { k: 'rooms', l: 'Rooms to inspect', t: 'checks', o: R.map(r => [r.id, r.name]), def: R.map(r => r.id) },
       { k: 'recheck', l: 'Re-check open issues', t: 'select', o: [['1', 'Yes'], ['', 'No']], def: '1' },
@@ -284,7 +284,7 @@
   HA.A.siclose = el => { const f = find(el.dataset.id); f.closed = { by: db().me, at: now() }; f.history = (f.history || []).concat([{ at: now(), by: db().me, from: 'open', to: 'resolved', note: '' }]); HA.save(); HA.render(); HA.toast('Marked resolved'); };
   HA.A.siaction = el => {
     const f = find(el.dataset.id), t = task(f.task), p = HA.proj(f.pid), D = db();
-    HA.F.task(null, { pid: f.pid, title: `Fix at site: ${t ? t.name + ' (' + rname(f.room) + ')' : rname(f.room)}`, cat: 'Site Supervision', pri: effStatus(f) === 'Potential defect' ? 'High' : 'Medium', who: t?.who || HA.lead(p), due: (() => { const d = new Date(); d.setDate(d.getDate() + 3); return HA.iso(d); })(), desc: `${f.obs}\n\nAction: ${f.action || ''}${t?.contractor ? '\nContractor: ' + t.contractor : ''}\nFrom the site inspection of ${HA.fd((f.at || '').slice(0, 10))}.` });
+    HA.F.task(null, { pid: f.pid, title: `Fix at site: ${t ? t.name + ' (' + rname(f.room) + ')' : rname(f.room)}`, cat: 'Site Supervision', pri: effStatus(f) === 'Potential defect' ? 'High' : 'Medium', who: t?.who || HA.lead(p), due: (() => { const d = HA.pd(HA.today()); d.setDate(d.getDate() + 3); return HA.iso(d); })(), desc: `${f.obs}\n\nAction: ${f.action || ''}${t?.contractor ? '\nContractor: ' + t.contractor : ''}\nFrom the site inspection of ${HA.fd((f.at || '').slice(0, 10))}.` });
     const before = D.tasks.length;
     const chk = setInterval(() => { if (!HA.$('mf')) { clearInterval(chk); if (D.tasks.length > before) { f.actionTask = D.tasks[0].id; HA.save(); HA.render(); } } }, 300);
   };

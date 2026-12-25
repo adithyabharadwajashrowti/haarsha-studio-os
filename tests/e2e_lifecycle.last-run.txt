@@ -1,0 +1,22 @@
+1 website enquiry appears in CRM: True | on Home activity: True
+2 lead stage saved: Project Confirmed 2400000 | client category saved: Existing Client | history kept: 1
+3 project saved, client c-web-web1 | fee in finance-only record: 2000000 | fee field on project row: False | end date '2027-11-26'
+4 tasks saved: 5 | no-date task got due ['2026-12-26'] | milestone Design sign-off
+5 site visit saved: [('Check false ceiling levels', '2026-12-28')]
+6 inspection saved: 1 tm-i 2026-12-27 checkpoints 1 (tomorrow IST = 2026-12-27)
+7 documents: [('Material board.jpg', 'R0', 1), ('Kitchen layout - option A.pdf', 'R1', 2)] | files stored ['docs/dmy3iet4i4e9/R0-Kitchen-layout---option-A.pdf', 'docs/dmy3iet4i4e9/R1-Kitchen-layout---option-A.pdf', 'docs/dmy3iet4iwx8/R0-Material-board.jpg']
+8 invoice: HA/26-101 total 236000 status Overdue
+9 after ₹1,00,000 + ₹50,000: paid 150000 due 86000 status Overdue | stored payments [100000, 50000]
+10 Home: fees outstanding ₹86,000 True | active project shown True
+   Finance: outstanding ₹86,000 True | fees received tile ₹1.3 L | exact ex-GST figure 127118.64406779662 | overdue count line 1 overdue invoice
+   Project page: name True | fee ₹20 L True | client True
+   Tasks: overdue group has Measure the site True | today group has Kitchen layout True | done task hidden True
+   Calendar (appointments only, by design): visit shown False | milestone shown False
+   Documents: 2 files listed True | revision R1 shown True
+   Action centre: overdue invoice or task raised True
+   Reports render with figures: True | NaN/undefined anywhere: []
+11 final ₹86,000: due 0 status Paid | finance outstanding now ₹0 True | fees received tile ₹2 L
+13 not-yet-due invoice after ₹40,000: Partially Paid due 60000
+   empty project tabs with problems: [] | minimal client listed True | ERRORS so far []
+12 inspector app lists it: True | date shown Raghavendra Residence Interiors, JP Naga
+ERRORS []
