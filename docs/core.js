@@ -25,7 +25,7 @@
   // ---------- diagnostics: the last 50 problems, kept on this device only ----------
   // No record content, names, emails, phone numbers, tokens or file contents: just when, where and what kind of failure.
   const clean = m => String(m || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]').replace(/\+?\d[\d\s-]{7,}\d/g, '[number]').slice(0, 200);
-  HA.VERSION = 'v7 (2026-12-25)';
+  HA.VERSION = 'v8 (2026-12-26, review)';
   HA.diag = (kind, msg) => { try { const L = JSON.parse(localStorage.getItem('ha-diag') || '[]'); L.push({ at: new Date().toISOString(), kind, msg: clean(msg), screen: location.hash.split('/')[0].slice(0, 30) }); localStorage.setItem('ha-diag', JSON.stringify(L.slice(-50))); } catch (e) { } };
   addEventListener('error', e => HA.diag('error', e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')));
   addEventListener('unhandledrejection', e => HA.diag('promise', e.reason?.message || e.reason));
