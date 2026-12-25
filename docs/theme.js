@@ -43,7 +43,7 @@
     const big = i % 5 === 0, h = HA.health(p), pr = HA.progress(p), s = HA.state(p);
     const pill = h.lvl >= 0 ? `<span class="pill ${['ok', 'w', 'r'][h.lvl]}">${h.s}</span>` : `<span class="pill">${s}</span>`;
     return `<a class="pc2 ${big ? 'big' : ''}" href="#p-${p.id}"><div class="im">${HA.sketch(p, 300)}</div><div class="sh"></div><div class="tp"><span class="eyebrow">${esc(p.cat)}</span>${pill}</div>
-      <div class="bt"><span class="eyebrow">${esc(p.code)}${p.real ? ' · Published work' : ''}</span><h3>${esc(p.name)}</h3><div class="lo">${esc(HA.cname(p.client))}${p.site ? ' · ' + esc(p.site) : ''}</div>
+      <div class="bt"><span class="eyebrow">${esc(p.code)}${p.real ? ' · Published work' : ''}</span><h3 title="${esc(p.name)}">${esc(p.name)}</h3><div class="lo">${esc(HA.cname(p.client))}${p.site ? ' · ' + esc(p.site) : ''}</div>
       <div class="ft"><span>${esc(p.stage)}</span><span>${s === 'Completed' ? (p.end ? HA.pd(p.end).getFullYear() : 'Completed') : pr + '%'}</span></div><div class="pb"><i style="width:${pr}%"></i></div></div></a>`;
   };
 
@@ -102,7 +102,7 @@
     if (fin) {
       const y = new Date(); y.setFullYear(y.getFullYear() - 1); const ys = HA.iso(y);
       const billed = D.invoices.filter(i => i.sent && i.date >= ys).reduce((a, i) => a + HA.invT(i).sub, 0);
-      let coll = 0; D.invoices.forEach(i => { const t = HA.invT(i); i.payments.forEach(p => { if (p.d >= ys) coll += p.amt * (t.total ? t.sub / t.total : 1); }); });
+      let coll = 0; D.invoices.forEach(i => { const t = HA.invT(i); (i.payments || []).forEach(p => { if (p.d >= ys) coll += p.amt * (t.total ? t.sub / t.total : 1); }); });
       const mon = HA.monthly(), prof = act.filter(p => p.fee).map(p => [p, HA.projFin(p)]).sort((a, b) => b[1].profit - a[1].profit), pm = Math.max(1, ...prof.map(x => Math.abs(x[1].profit)));
       finS = `<section class="s-fin"><div class="shead"><div><span class="eyebrow">Finance · last 12 months</span><h2>Fees and cash</h2></div><a href="#finance">Finance tracker</a></div>
         <div class="fbig"><div><span class="lbl-u">Billed</span><b>${HA.cr(billed)}</b><small>excl. GST</small></div><div><span class="lbl-u">Collected</span><b>${HA.cr(coll)}</b><small>${billed ? Math.round(coll / billed * 100) : 0}% of billed</small></div><div><span class="lbl-u">Outstanding</span><b>${HA.cr(out)}</b><small>incl. GST</small></div><div class="${odAmt ? 'bad' : ''}"><span class="lbl-u">Overdue</span><b>${HA.cr(odAmt)}</b><small>${T.filter(t => t.status === 'Overdue').length} invoices</small></div></div>

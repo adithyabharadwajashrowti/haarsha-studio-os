@@ -139,7 +139,7 @@
     if (fin) {
       const y = new Date(); y.setFullYear(y.getFullYear() - 1); const ys = HA.iso(y);
       const billed = D.invoices.filter(i => i.sent && i.date >= ys).reduce((a, i) => a + HA.invT(i).sub, 0);
-      let coll = 0; D.invoices.forEach(i => { const t = HA.invT(i); i.payments.forEach(p => { if (p.d >= ys) coll += p.amt * (t.total ? t.sub / t.total : 1); }); });
+      let coll = 0; D.invoices.forEach(i => { const t = HA.invT(i); (i.payments || []).forEach(p => { if (p.d >= ys) coll += p.amt * (t.total ? t.sub / t.total : 1); }); });
       const prof = D.projects.filter(p => HA.state(p) === 'Active' && p.fee).map(p => [p.name, HA.projFin(p).profit]).sort((a, b) => b[1] - a[1]);
       const mx = Math.max(1, ...prof.map(p => Math.abs(p[1])));
       finS = `<section class="card"><h2>Money <a href="#finance">Finance</a></h2><div class="fsnap"><div><span>Fees billed</span><b>${HA.cr(billed)}</b><small>last 12 months, excl. GST</small></div><div><span>Fees collected</span><b>${HA.cr(coll)}</b><small>last 12 months, excl. GST</small></div><div><span>Outstanding</span><b>${HA.cr(out)}</b><small>incl. GST</small></div><div class="${odI.length ? 'bad' : ''}"><span>Overdue invoices</span><b>${odI.length}</b><small>${HA.cr(odAmt)}</small></div></div>

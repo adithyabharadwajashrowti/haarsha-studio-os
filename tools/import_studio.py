@@ -76,6 +76,22 @@ def yn(v):
     return as_text(v).lower() in ('yes', 'y', 'true', '1', 'done', 'paid', 'sent')
 
 
+def yn_strict(v):
+    s = as_text(v).lower()
+    if s in ('', 'no', 'n', 'false', '0', 'not done', 'pending', 'unpaid', 'draft', 'not sent'): return False
+    if s in ('yes', 'y', 'true', '1', 'done', 'paid', 'sent'): return True
+    raise ValueError(f'"{as_text(v)}" should be Yes or No')
+
+
+def as_amount(v):
+    n = as_num(v)
+    if n < 0: raise ValueError('cannot be negative')
+    return n
+
+
+EMAIL_RE = re.compile(r'[^@\s]+@[^@\s]+\.[^@\s]+')
+
+
 def read_workbook(path, rep):
     from openpyxl import load_workbook
     wb = load_workbook(path, data_only=True)
@@ -98,7 +114,19 @@ def read_workbook(path, rep):
 
 def build(data, rep):
     R = {}   # collection -> {id: record}
-    def put(col, rec): R.setdefault(col, {})[rec['id']] = rec
+    first_row = {}
+    def put(col, rec, sheet=None, row=None, what=''):
+        old = R.setdefault(col, {}).get(rec['id'])
+        if sheet and old is not None:   # two rows that come out as the same record: never drop one silently
+            if old == rec: rep.warn(sheet, row, f'same as row {first_row[(col, rec["id"])]}, loaded once')
+            else: rep.err(sheet, row, f'same {what} as row {first_row[(col, rec["id"])]}: change one of them or remove the extra row')
+            return
+        if sheet: first_row[(col, rec['id'])] = row
+        R[col][rec['id']] = rec
+    def odd_date(sheet, row, label, d):
+        if d and not (1990 <= int(d[:4]) <= 2100): rep.warn(sheet, row, f'{label} {d} looks wrong')
+    def phone_chk(sheet, row, label, v):
+        if v and len(re.sub(r'\D', '', v)) < 10: rep.warn(sheet, row, f'{label} "{v}" has fewer than 10 digits')
 
     def conv(sheet, row, fn, value, label, required=False):
         try:
@@ -118,6 +146,8 @@ def build(data, rep):
         if tid in team: rep.err('Team', n, f'ID {tid} is used twice')
         team[tid] = {'id': tid, 'name': name, 'role': role, 'email': as_text(r.get('Email')).lower(), 'phone': as_text(r.get('WhatsApp number')), 'color': COLORS[i % len(COLORS)]}
         if not team[tid]['email']: rep.warn('Team', n, f'{name} has no email, so they cannot sign in yet')
+        elif not EMAIL_RE.fullmatch(team[tid]['email']): rep.err('Team', n, f'Email "{team[tid]["email"]}" does not look like an email address')
+        phone_chk('Team', n, 'WhatsApp number', team[tid]['phone'])
     if not any(t['role'] == 'Principal Architect' for t in team.values()): rep.err('Team', '-', 'nobody has the role Principal Architect')
     principal = next((t['id'] for t in team.values() if t['role'] == 'Principal Architect'), '')
     for t in team.values(): put('team', t)
@@ -137,6 +167,8 @@ def build(data, rep):
                          'owner': tm('Clients and contacts', n, r.get('Looked after by'), 'Looked after by') or principal,
                          'req': '', 'style': '', 'loc': '', 'budget': 0, 'ptype': '', 'source': 'Import', 'notes': as_text(r.get('Notes')), 'follow': '',
                          'history': [], 'created': dt.date.today().isoformat()}
+        if contacts[cid]['email'] and not EMAIL_RE.fullmatch(contacts[cid]['email']): rep.warn('Clients and contacts', n, f'Email "{contacts[cid]["email"]}" does not look like an email address')
+        phone_chk('Clients and contacts', n, 'Phone', contacts[cid]['phone'])
         put('contacts', contacts[cid])
 
     # projects
@@ -155,10 +187,10 @@ def build(data, rep):
         cat = conv('Projects', n, lambda v: pick(v, CATS), r.get('Category'), 'Category') or 'Residential'
         projects[pid] = {'id': pid, 'code': code, 'name': conv('Projects', n, as_text, r.get('Project name'), 'Project name', True), 'cat': cat, 'client': client,
                          'stage': stage, 'desc': as_text(r.get('Description')), 'site': as_text(r.get('Site address')),
-                         'siteArea': conv('Projects', n, as_num, r.get('Site area (sq ft)'), 'Site area') or 0,
-                         'bua': conv('Projects', n, as_num, r.get('Built-up area (sq ft)'), 'Built-up area') or 0,
-                         'budget': conv('Projects', n, as_num, r.get('Project budget (₹)'), 'Project budget') or 0,
-                         'fee': conv('Projects', n, as_num, r.get('Total fee (₹)'), 'Total fee') or 0,
+                         'siteArea': conv('Projects', n, as_amount, r.get('Site area (sq ft)'), 'Site area') or 0,
+                         'bua': conv('Projects', n, as_amount, r.get('Built-up area (sq ft)'), 'Built-up area') or 0,
+                         'budget': conv('Projects', n, as_amount, r.get('Project budget (₹)'), 'Project budget') or 0,
+                         'fee': conv('Projects', n, as_amount, r.get('Total fee (₹)'), 'Total fee') or 0,
                          'start': conv('Projects', n, as_date, r.get('Start date'), 'Start date') or '',
                          'end': conv('Projects', n, as_date, r.get('Target completion'), 'Target completion') or '',
                          'principal': principal, 'team': [x for x in dict.fromkeys([lead] + others) if x],
@@ -167,6 +199,9 @@ def build(data, rep):
                          'stages': list(DEFAULT_STAGES), 'incomeCat': 'Interior Design Fees' if cat == 'Interior Design' else 'Architectural Consultancy Fees',
                          'hue': (i * 37) % 360}
         if not projects[pid]['fee']: rep.warn('Projects', n, f'{code} has no fee, so fee claimability cannot be worked out')
+        st, en = projects[pid]['start'], projects[pid]['end']
+        odd_date('Projects', n, 'Start date', st); odd_date('Projects', n, 'Target completion', en)
+        if st and en and en < st: rep.warn('Projects', n, f'Target completion {en} is before the start date {st}')
         put('projects', {k: v for k, v in projects[pid].items() if k != 'fee'})
         put('projfees', {'id': pid, 'fee': projects[pid]['fee']})   # fees are stored apart, for finance roles only
     by_code = {p['code'].lower(): p for p in projects.values()}
@@ -184,36 +219,45 @@ def build(data, rep):
         n = r['_row']; p = proj('Milestones', n, r.get('Project code'))
         if not p: continue
         name = conv('Milestones', n, as_text, r.get('Milestone'), 'Milestone', True)
-        put('milestones', {'id': 'm-' + slug(p['code'] + '-' + name), 'pid': p['id'], 'name': name, 'due': conv('Milestones', n, as_date, r.get('Due date'), 'Due date', True) or '', 'done': yn(r.get('Done?'))})
+        due = conv('Milestones', n, as_date, r.get('Due date'), 'Due date', True) or ''; odd_date('Milestones', n, 'Due date', due)
+        put('milestones', {'id': 'm-' + slug(p['code'] + '-' + name), 'pid': p['id'], 'name': name, 'due': due, 'done': bool(conv('Milestones', n, yn_strict, r.get('Done?'), 'Done?'))}, 'Milestones', n, 'milestone name for this project')
 
     # tasks
     for r in data.get('Tasks', []):
         n = r['_row']; p = proj('Tasks', n, r.get('Project code'), required=False)
         title = conv('Tasks', n, as_text, r.get('Task'), 'Task', True)
+        due = conv('Tasks', n, as_date, r.get('Due date'), 'Due date') or ''; odd_date('Tasks', n, 'Due date', due)
         put('tasks', {'id': 't-' + slug((p['code'] if p else 'studio') + '-' + title)[:60], 'title': title, 'desc': '', 'pid': p['id'] if p else '', 'mid': '',
                       'who': tm('Tasks', n, r.get('Assigned to'), 'Assigned to'), 'pri': conv('Tasks', n, lambda v: pick(v, PRI), r.get('Priority'), 'Priority') or 'Medium',
-                      'due': conv('Tasks', n, as_date, r.get('Due date'), 'Due date') or dt.date.today().isoformat(),
+                      'due': due or dt.date.today().isoformat(),
                       'status': conv('Tasks', n, lambda v: pick(v, TASK_STATUS), r.get('Status'), 'Status') or 'To do',
                       'cat': conv('Tasks', n, lambda v: pick(v, TASK_CATS), r.get('Type of work'), 'Type of work') or 'Documentation',
-                      'subs': [], 'comments': [], 'archived': False, 'created': dt.date.today().isoformat()})
+                      'subs': [], 'comments': [], 'archived': False, 'created': dt.date.today().isoformat()}, 'Tasks', n, 'task title for this project')
 
     # invoices and payments
     invoices = {}
     for r in data.get('Invoices', []):
         n = r['_row']; no = conv('Invoices', n, as_text, r.get('Invoice number'), 'Invoice number', True); p = proj('Invoices', n, r.get('Project code'))
+        if no and no.lower() in invoices: rep.err('Invoices', n, f'invoice number {no} is used twice'); continue
         if not no or not p: continue
         date = conv('Invoices', n, as_date, r.get('Invoice date'), 'Invoice date', True) or ''
         due = conv('Invoices', n, as_date, r.get('Due date'), 'Due date') or date
-        gst = conv('Invoices', n, as_num, r.get('GST %'), 'GST %')
+        odd_date('Invoices', n, 'Invoice date', date)
+        if date and due and due < date: rep.warn('Invoices', n, f'Due date {due} is before the invoice date {date}')
+        gst = conv('Invoices', n, as_amount, r.get('GST %'), 'GST %')
+        if gst not in (None, 0, 5, 12, 18) and as_text(r.get('GST %')) != '': rep.warn('Invoices', n, f'GST is {gst:g}%, usually 0, 5, 12 or 18')
         invoices[no.lower()] = {'id': 'i-' + slug(no), 'no': no, 'cid': p['client'], 'pid': p['id'], 'date': date, 'due': due,
-                                'items': [{'d': as_text(r.get('Description')) or 'Professional fees', 'amt': conv('Invoices', n, as_num, r.get('Amount before GST (₹)'), 'Amount', True) or 0}],
+                                'items': [{'d': as_text(r.get('Description')) or 'Professional fees', 'amt': conv('Invoices', n, as_amount, r.get('Amount before GST (₹)'), 'Amount', True) or 0}],
                                 'gst': gst if gst is not None and as_text(r.get('GST %')) != '' else 18,
                                 'cat': conv('Invoices', n, lambda v: pick(v, INCOME_CATS), r.get('Fee category'), 'Fee category') or p['incomeCat'],
-                                'sent': yn(r.get('Sent to client?')) if as_text(r.get('Sent to client?')) else True, 'payments': []}
+                                'sent': bool(conv('Invoices', n, yn_strict, r.get('Sent to client?'), 'Sent to client?')) if as_text(r.get('Sent to client?')) else True, 'payments': []}
     for r in data.get('Payments', []):
         n = r['_row']; no = as_text(r.get('Invoice number')).lower(); inv = invoices.get(no)
         if not inv: rep.err('Payments', n, f'invoice "{r.get("Invoice number")}" is not in the Invoices sheet'); continue
-        inv['payments'].append({'d': conv('Payments', n, as_date, r.get('Date received'), 'Date received', True) or '', 'amt': conv('Payments', n, as_num, r.get('Amount received (₹)'), 'Amount', True) or 0,
+        d = conv('Payments', n, as_date, r.get('Date received'), 'Date received', True) or ''
+        odd_date('Payments', n, 'Date received', d)
+        if d and inv['date'] and d < inv['date']: rep.warn('Payments', n, f'received on {d}, before the invoice date {inv["date"]}')
+        inv['payments'].append({'d': d, 'amt': conv('Payments', n, as_amount, r.get('Amount received (₹)'), 'Amount', True) or 0,
                                 'mode': conv('Payments', n, lambda v: pick(v, ['NEFT', 'RTGS', 'UPI', 'Cheque', 'Cash']), r.get('Mode'), 'Mode') or 'NEFT'})
     for inv in invoices.values():
         total = round(inv['items'][0]['amt'] * (1 + inv['gst'] / 100)); paid = sum(x['amt'] for x in inv['payments'])
@@ -226,14 +270,14 @@ def build(data, rep):
         n = r['_row']; p = proj('Fee schedule', n, r.get('Project code'))
         if not p: continue
         stage = conv('Fee schedule', n, as_text, r.get('Stage name'), 'Stage name', True)
-        pct = conv('Fee schedule', n, as_num, r.get('Share of fee (%)'), 'Share of fee', True) or 0
+        pct = conv('Fee schedule', n, as_amount, r.get('Share of fee (%)'), 'Share of fee', True) or 0
         if 0 < pct <= 1: pct = pct * 100   # typed as 0.2 for 20%
-        amt = conv('Fee schedule', n, as_num, r.get('Amount (₹)'), 'Amount') or round(p['fee'] * pct / 100)
+        amt = conv('Fee schedule', n, as_amount, r.get('Amount (₹)'), 'Amount') or round(p['fee'] * pct / 100)
         trig = conv('Fee schedule', n, lambda v: pick(v, STAGES), r.get('Claimable when project reaches'), 'Claimable when', True) or ''
         invno = as_text(r.get('Invoice number')); inv = invoices.get(invno.lower()) if invno else None
         if invno and not inv: rep.err('Fee schedule', n, f'invoice "{invno}" is not in the Invoices sheet')
         k = k_by_p.get(p['id'], 0); k_by_p[p['id']] = k + 1
-        put('feestages', {'id': 'fs-' + slug(p['code'] + '-' + stage), 'pid': p['id'], 'k': k, 'stage': stage, 'pct': round(pct, 2), 'amount': round(amt), 'trigger': trig, 'inv': inv['id'] if inv else ''})
+        put('feestages', {'id': 'fs-' + slug(p['code'] + '-' + stage), 'pid': p['id'], 'k': k, 'stage': stage, 'pct': round(pct, 2), 'amount': round(amt), 'trigger': trig, 'inv': inv['id'] if inv else ''}, 'Fee schedule', n, 'stage name for this project')
     for pid, cnt in k_by_p.items():
         tot = sum(f['pct'] for f in R.get('feestages', {}).values() if f['pid'] == pid)
         if abs(tot - 100) > 0.5: rep.warn('Fee schedule', '-', f'{projects[pid]["code"]}: stages add up to {tot:g}%, not 100%')
@@ -241,10 +285,10 @@ def build(data, rep):
     # expenses
     for i, r in enumerate(data.get('Expenses', [])):
         n = r['_row']; p = proj('Expenses', n, r.get('Project code'), required=False)
-        date = conv('Expenses', n, as_date, r.get('Date'), 'Date', True) or ''
+        date = conv('Expenses', n, as_date, r.get('Date'), 'Date', True) or ''; odd_date('Expenses', n, 'Date', date)
         key = '|'.join([date, as_text(r.get('Category')), as_text(r.get('Amount (₹)')), as_text(r.get('Project code')), as_text(r.get('Note'))])
         put('expenses', {'id': f'e-{date}-' + hashlib.sha1(key.encode()).hexdigest()[:8], 'date': date, 'cat': conv('Expenses', n, lambda v: pick(v, EXP_CATS), r.get('Category'), 'Category') or 'Other Operational Expenses',
-                         'amt': conv('Expenses', n, as_num, r.get('Amount (₹)'), 'Amount', True) or 0, 'pid': p['id'] if p else '', 'note': as_text(r.get('Note'))})
+                         'amt': conv('Expenses', n, as_amount, r.get('Amount (₹)'), 'Amount', True) or 0, 'pid': p['id'] if p else '', 'note': as_text(r.get('Note'))}, 'Expenses', n, 'details')
 
     # drawings
     for r in data.get('Drawings', []):
@@ -254,7 +298,7 @@ def build(data, rep):
         put('drawings', {'id': 'dw-' + slug(p['code'] + '-' + no), 'pid': p['id'], 'no': no, 'title': as_text(r.get('Title')),
                          'disc': conv('Drawings', n, lambda v: pick(v, DISC), r.get('Discipline'), 'Discipline') or 'Architectural', 'rev': as_text(r.get('Revision')) or 'R0',
                          'released': conv('Drawings', n, as_date, r.get('Released on'), 'Released on') or '', 'executed': conv('Drawings', n, as_date, r.get('Built at site on'), 'Built at site on') or '',
-                         'note': as_text(r.get('Note'))})
+                         'note': as_text(r.get('Note'))}, 'Drawings', n, 'drawing number for this project (one row per drawing, with its latest revision)')
 
     # site changes
     for r in data.get('Site changes', []):
@@ -266,12 +310,12 @@ def build(data, rep):
         put('changes', {'id': 'ch-' + slug(p['code'] + '-' + desc)[:60], 'pid': p['id'], 'date': date, 'source': 'Import', 'raisedBy': as_text(r.get('Raised by')), 'loggedBy': p['team'][0] if p['team'] else principal,
                         'desc': desc, 'affects': [pick(x, DISC) for x in as_text(r.get('Affects')).split(',') if x.strip() and any(x.strip().lower() in d.lower() for d in DISC)],
                         'step': step, 'confirmed': date if si >= 1 else '', 'revised': date if si >= 2 else '', 'verified': date if si >= 3 else '',
-                        'drawings': [x.strip() for x in as_text(r.get('Drawings affected')).split(',') if x.strip()], 'cost': ''})
+                        'drawings': [x.strip() for x in as_text(r.get('Drawings affected')).split(',') if x.strip()], 'cost': ''}, 'Site changes', n, 'description for this project')
 
     # whatsapp groups
     for r in data.get('WhatsApp groups', []):
         n = r['_row']; p = proj('WhatsApp groups', n, r.get('Project code'))
-        if p: put('groups', {'id': 'g-' + p['id'], 'pid': p['id'], 'name': as_text(r.get('Group name')) or 'HA · ' + p['name'], 'gid': ''})
+        if p: put('groups', {'id': 'g-' + p['id'], 'pid': p['id'], 'name': as_text(r.get('Group name')) or 'HA · ' + p['name'], 'gid': ''}, 'WhatsApp groups', n, 'project (one group per project)')
     # likely duplicates: the same person entered twice under different IDs
     digits = lambda v: re.sub(r'\D', '', v or '')[-10:]
     seen = {}

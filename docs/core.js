@@ -61,7 +61,7 @@
 
   // ---------- calculations ----------
   HA.invT = inv => {
-    const sub = inv.items.reduce((a, i) => a + (+i.amt || 0), 0), tax = Math.round(sub * (+inv.gst || 0) / 100), total = sub + tax, paid = inv.payments.reduce((a, p) => a + (+p.amt || 0), 0), due = Math.max(0, total - paid);
+    const sub = (inv.items || []).reduce((a, i) => a + (+i.amt || 0), 0), tax = Math.round(sub * (+inv.gst || 0) / 100), total = sub + tax, paid = (inv.payments || []).reduce((a, p) => a + (+p.amt || 0), 0), due = Math.max(0, total - paid);
     let status = !inv.sent ? 'Draft' : paid >= total && total > 0 ? 'Paid' : HA.days(inv.due) < 0 ? 'Overdue' : paid > 0 ? 'Partially Paid' : 'Sent';
     return { sub, tax, total, paid, due, status, paidNet: total ? paid * sub / total : 0 };
   };

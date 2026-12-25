@@ -14,7 +14,7 @@
     donut: (rows, center) => { const tot = rows.reduce((a, r) => a + r[1], 0) || 1; let acc = 0; const seg = rows.map((r, i) => { const a = acc / tot * 360, b = (acc += r[1]) / tot * 360; return `${r[2] || PAL[i]} ${a}deg ${b}deg`; }).join(','); return `<div class="donut"><div class="d" style="background:conic-gradient(${seg || 'var(--stone) 0 360deg'})"><b>${center ?? tot}</b></div><div class="legend">${rows.map((r, i) => `<div><i style="background:${r[2] || PAL[i]}"></i>${esc(r[0])} · ${r[1]}</div>`).join('')}</div></div>`; }
   };
   HA.months = n => { const out = [], t = new Date(); for (let i = n - 1; i >= 0; i--) { const d = new Date(t.getFullYear(), t.getMonth() - i, 1); out.push([d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), d.toLocaleDateString('en-IN', { month: 'short' })]); } return out; };
-  HA.monthly = () => { const D = db(); return HA.months(12).map(([k, l]) => { let inc = 0; D.invoices.forEach(i => { const t = HA.invT(i); i.payments.forEach(p => { if (p.d.startsWith(k)) inc += p.amt * (t.total ? t.sub / t.total : 1); }); }); const exp = D.expenses.filter(e => e.date.startsWith(k)).reduce((a, e) => a + e.amt, 0); return [l, Math.round(inc), exp, k]; }); };
+  HA.monthly = () => { const D = db(); return HA.months(12).map(([k, l]) => { let inc = 0; D.invoices.forEach(i => { const t = HA.invT(i); (i.payments || []).forEach(p => { if (p.d.startsWith(k)) inc += p.amt * (t.total ? t.sub / t.total : 1); }); }); const exp = D.expenses.filter(e => e.date.startsWith(k)).reduce((a, e) => a + e.amt, 0); return [l, Math.round(inc), exp, k]; }); };
 
   // ---------- Overview ----------
   HA.V.overview = () => {
@@ -126,7 +126,7 @@
   HA.A.editcontact = el => HA.F.client(HA.contact(el.dataset.id));
 
   // ---------- Project tracker ----------
-  const card = p => { const pr = HA.progress(p), s = HA.state(p), ci = p.stages.indexOf(p.stage); return `<a class="pc" href="#p-${p.id}"><div class="th">${HA.sketch(p, 210)}<div class="tags"><span class="pill">${esc(p.cat)}</span>${HA.healthPill(p) || HA.statePill(s)}</div></div><div class="bd"><span class="code">${esc(p.code)}${p.real ? ' · Published' : ''}</span><h3>${esc(p.name)}</h3><div class="m">${esc(HA.cname(p.client))}${p.site ? ' · ' + esc(p.site) : ''}</div><div class="stg6" style="--n:${p.stages.length}" title="${esc(p.stage)}">${p.stages.map((x, i) => `<i class="${p.stage === 'Completed' || i < ci ? 'd' : i === ci ? 'c' : ''}"></i>`).join('')}</div><div class="foot"><span>${esc(p.stage)}${s === 'Completed' ? '' : ' · ' + pr + '%'}</span>${HA.avs(p.team.slice(0, 3))}</div></div></a>`; };
+  const card = p => { const pr = HA.progress(p), s = HA.state(p), ci = p.stages.indexOf(p.stage); return `<a class="pc" href="#p-${p.id}"><div class="th">${HA.sketch(p, 210)}<div class="tags"><span class="pill">${esc(p.cat)}</span>${HA.healthPill(p) || HA.statePill(s)}</div></div><div class="bd"><span class="code">${esc(p.code)}${p.real ? ' · Published' : ''}</span><h3 title="${esc(p.name)}">${esc(p.name)}</h3><div class="m">${esc(HA.cname(p.client))}${p.site ? ' · ' + esc(p.site) : ''}</div><div class="stg6" style="--n:${p.stages.length}" title="${esc(p.stage)}">${p.stages.map((x, i) => `<i class="${p.stage === 'Completed' || i < ci ? 'd' : i === ci ? 'c' : ''}"></i>`).join('')}</div><div class="foot"><span>${esc(p.stage)}${s === 'Completed' ? '' : ' · ' + pr + '%'}</span>${HA.avs(p.team.slice(0, 3))}</div></div></a>`; };
   HA.V.projects = () => {
     const D = db(), u = HA.ui.proj, q = u.q.toLowerCase();
     const P = D.projects.filter(p => (u.f === 'all' ? p.stage !== 'Archived' : HA.state(p) === u.f) && (u.cat === 'all' || p.cat === u.cat) && (!q || [p.name, p.code, p.site, HA.cname(p.client)].join(' ').toLowerCase().includes(q)));
@@ -163,7 +163,7 @@
     const days = []; for (let i = 0; i < 42; i++) { const d = new Date(start); d.setDate(start.getDate() + i); days.push(d); }
     const td = HA.today();
     return `<div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="font-size:20px">${first.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</h2><div class="row"><button class="btn g s" data-a="calnav" data-id="-1" aria-label="Previous month">‹</button><button class="btn g s" data-a="calnav" data-id="0">Today</button><button class="btn g s" data-a="calnav" data-id="1" aria-label="Next month">›</button></div></div>
-    <div class="cal">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="dh">${d}</div>`).join('')}${days.map(d => { const k = HA.iso(d), E = events.filter(e => e.date === k); return `<div class="day ${d.getMonth() !== first.getMonth() ? 'out' : ''} ${k === td ? 'today' : ''}" ${key === 'appts' ? `data-a="newappt" data-id="${k}"` : ''}><span class="dn">${d.getDate()}</span>${E.slice(0, 4).map(e => `<button class="ev ${e.done ? 'done' : ''}" style="${e.color ? 'border-left-color:' + e.color : ''}" data-a="openref" data-ref="${e.ref}" title="${esc(e.label)}">${esc(e.label)}</button>`).join('')}${E.length > 4 ? `<span class="note">+${E.length - 4} more</span>` : ''}</div>`; }).join('')}</div>`;
+    <div class="cal">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="dh">${d}</div>`).join('')}${days.map(d => { const k = HA.iso(d), E = events.filter(e => e.date === k); return `<div class="day ${d.getMonth() !== first.getMonth() ? 'out' : ''} ${k === td ? 'today' : ''}" ${key === 'appts' ? `data-a="newappt" data-id="${k}" data-n="${E.length}"` : ''}><span class="dn">${d.getDate()}</span>${E.slice(0, 4).map(e => `<button class="ev ${e.done ? 'done' : ''}" style="${e.color ? 'border-left-color:' + e.color : ''}" data-a="openref" data-ref="${e.ref}" title="${esc(e.label)}">${esc(e.label)}</button>`).join('')}${E.length > 4 ? `<span class="note">+${E.length - 4} more</span>` : ''}</div>`; }).join('')}</div>`;
   };
   HA.A.calnav = el => { const v = +el.dataset.id, a = HA.ui.cal.anchor ? HA.pd(HA.ui.cal.anchor) : new Date(); if (!v) HA.ui.cal.anchor = ''; else { const step = HA.ui.cal.view === 'week' && location.hash === '#calendar' ? 7 : HA.ui.cal.view === 'day' && location.hash === '#calendar' ? 1 : 0; if (step) { a.setDate(a.getDate() + v * step); } else { a.setDate(1); a.setMonth(a.getMonth() + v); } HA.ui.cal.anchor = HA.iso(a); } HA.render(); };
 
@@ -268,7 +268,12 @@
   HA.A.attend = el => { const a = db().appts.find(x => x.id === el.dataset.id); a.attended = el.checked ? [...new Set([...a.attended, el.dataset.u])] : a.attended.filter(x => x !== el.dataset.u); HA.save(); };
   HA.A.apptdone = el => { const a = db().appts.find(x => x.id === el.dataset.id); a.status = 'Completed'; if (!a.attended.length) a.attended = a.who.slice(); HA.act('meeting', 'Meeting completed: ' + a.title, a.pid); if (a.cid) HA.contact(a.cid)?.history.unshift({ d: a.date, t: 'Met: ' + a.title, by: db().me }); if (a.type === 'Site Visit') { const v = db().visits.find(v => v.pid === a.pid && v.date === a.date && v.status === 'Planned'); if (v) { v.status = 'Completed'; HA.act('visit', 'Site visit completed: ' + v.purpose, v.pid); } } HA.save(); HA.render(); HA.A.appt(el); };
   HA.A.editappt = el => HA.F.appt(db().appts.find(x => x.id === el.dataset.id));
-  HA.A.newappt = el => { if (el.dataset.id) HA.F.appt(null, { date: el.dataset.id, who: [db().me] }); };
+  HA.A.newappt = el => {
+    if (!el.dataset.id) return;
+    // on a phone the month view shows appointments as thin bars: a tap on a day that has some opens that day's list instead of a new appointment
+    if (+el.dataset.n && matchMedia('(max-width:760px)').matches && location.hash === '#calendar') { HA.ui.cal.view = 'day'; HA.ui.cal.anchor = el.dataset.id; HA.render(); return; }
+    HA.F.appt(null, { date: el.dataset.id, who: [db().me] });
+  };
   HA.A.openref = el => {
     const [k, id] = el.dataset.ref.split(':');
     if (k === 'proj') { HA.close(); location.hash = 'p-' + id; }

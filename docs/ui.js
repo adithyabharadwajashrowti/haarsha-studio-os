@@ -96,7 +96,7 @@
     if (fin) {
       const y = new Date(); y.setFullYear(y.getFullYear() - 1); const ys = HA.iso(y);
       const billed = D.invoices.filter(i => i.sent && i.date >= ys).reduce((a, i) => a + HA.invT(i).sub, 0);
-      let coll = 0; D.invoices.forEach(i => { const t = HA.invT(i); i.payments.forEach(p => { if (p.d >= ys) coll += p.amt * (t.total ? t.sub / t.total : 1); }); });
+      let coll = 0; D.invoices.forEach(i => { const t = HA.invT(i); (i.payments || []).forEach(p => { if (p.d >= ys) coll += p.amt * (t.total ? t.sub / t.total : 1); }); });
       const mon = HA.monthly().slice(-6), mx = Math.max(1, ...mon.map(m => Math.max(m[1], m[2])));
       const prof = D.projects.filter(p => HA.state(p) === 'Active' && p.fee).map(p => [p, HA.projFin(p)]).sort((a, b) => b[1].profit - a[1].profit), pm = Math.max(1, ...prof.map(x => Math.abs(x[1].profit)));
       finS = `<section class="panel"><header><h2>Finance</h2><a href="#finance">Finance tracker</a></header>

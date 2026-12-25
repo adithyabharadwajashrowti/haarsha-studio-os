@@ -1,0 +1,65 @@
+Studio OS import report
+26 Dec 2026 03:20
+
+team: 4
+contacts: 4
+projects: 9
+projfees: 9
+milestones: 1
+tasks: 5
+invoices: 5
+expenses: 3
+drawings: 1
+
+Problems to fix (31):
+  Team, row 5: Email "anu@haarsha" does not look like an email address
+  Team, row 6: ID tm-anu is used twice
+  Team, row 7: Role: "Chief Wizard" is not one of: Principal Architect, Studio Administrator, Senior Architect, Project Architect, Junior Architect, Interior Designer, Drafting Team, Accounts Manager, Marketing Team, Site Inspector
+  Team, row 8: Name is missing
+  Team, row 8: Role: "Site Engineer" is not one of: Principal Architect, Studio Administrator, Senior Architect, Project Architect, Junior Architect, Interior Designer, Drafting Team, Accounts Manager, Marketing Team, Site Inspector
+  Clients and contacts, row 5: Name is missing
+  Clients and contacts, row 7: Looked after by: no team member with ID "tm-nobody"
+  Projects, row 6: Start date: "31/02/2026" is not a date I can read
+  Projects, row 7: Total fee: cannot be negative
+  Projects, row 8: Total fee: "twenty lakh" is not a number I can read
+  Projects, row 9: Client ID "c-zz" is not in the Clients sheet
+  Projects, row 10: project code HA-1 is used twice
+  Projects, row 11: Project name is missing
+  Projects, row 13: Current stage: "Halfway done" is not one of: New Inquiry, Initial Consultation, Concept Development, Schematic Design, Design Development, Detailed Drawings, Client Approval, Statutory Approvals, Tendering, Construction / Site Execution, Completed, On Hold
+  Milestones, row 4: Done?: "maybe" should be Yes or No
+  Tasks, row 5: project code "HA-404" is not in the Projects sheet
+  Tasks, row 6: Assigned to: no team member with ID "tm-zz"
+  Tasks, row 7: Status: "Finished" is not one of: To do, In progress, In review, Done
+  Tasks, row 8: Task is missing
+  Invoices, row 5: invoice number HA/26-1 is used twice
+  Invoices, row 8: Amount is missing
+  Invoices, row 9: Amount: cannot be negative
+  Invoices, row 10: project code "HA-404" is not in the Projects sheet
+  Payments, row 5: invoice "HA/26-999" is not in the Invoices sheet
+  Payments, row 6: Amount: cannot be negative
+  Payments, row 9: Amount is missing
+  Expenses, row 4: Amount: "about 5k" is not a number I can read
+  Expenses, row 5: Date is missing
+  Expenses, row 6: project code "HA-404" is not in the Projects sheet
+  Drawings, row 5: same drawing number for this project (one row per drawing, with its latest revision) as row 4: change one of them or remove the extra row
+  Drawings, row 6: project code "HA-404" is not in the Projects sheet
+
+Worth checking (10):
+  Clients and contacts, row 6: Phone "call me" has fewer than 10 digits
+  Projects, row 5: Target completion 2026-01-01 is before the start date 2026-06-01
+  Projects, row 7: HA-4 has no fee, so fee claimability cannot be worked out
+  Projects, row 8: HA-5 has no fee, so fee claimability cannot be worked out
+  Projects, row 9: no client linked
+  Projects, row 12: Start date 2205-01-01 looks wrong
+  Invoices, row 6: Due date 2026-02-01 is before the invoice date 2026-03-01
+  Invoices, row 7: GST is 7%, usually 0, 5, 12 or 18
+  Payments, row 7: received on 2025-01-01, before the invoice date 2026-02-01
+  Payments, row -: HA/26-1: payments (601,000) are more than the invoice total (236,000)
+
+Sign-in list (paste into Supabase SQL editor, after fixing emails):
+insert into public.members (email, team_id, name, role) values
+  ('harsha@haarsha.in', 'tm-harsha', 'Harsha Ravindra Prasad', 'Principal Architect'),
+  ('anu2@haarsha.in', 'tm-anu', 'Anu Two', 'Junior Architect'),
+  ('ravi@haarsha.in', 'tm-ravi', 'Ravi', 'None'),
+  ('x@haarsha.in', 'tm-x', '', 'None')
+on conflict (email) do nothing;

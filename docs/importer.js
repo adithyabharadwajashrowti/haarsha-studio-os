@@ -133,6 +133,14 @@
     throw new Error(`"${s}" is not one of: ${options.join(', ')}`);
   }
   const yn = v => ['yes', 'y', 'true', '1', 'done', 'paid', 'sent'].includes(asText(v).toLowerCase());
+  function ynStrict(v) {
+    const s = asText(v).toLowerCase();
+    if (['', 'no', 'n', 'false', '0', 'not done', 'pending', 'unpaid', 'draft', 'not sent'].includes(s)) return false;
+    if (['yes', 'y', 'true', '1', 'done', 'paid', 'sent'].includes(s)) return true;
+    throw new Error(`"${asText(v)}" should be Yes or No`);
+  }
+  function asAmount(v) { const n = asNum(v); if (n < 0) throw new Error('cannot be negative'); return n; }
+  const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
   // Python's round(): halves go to the even neighbour
   function pyRound(x, d = 0) {
     const f = 10 ** d, y = x * f, r = Math.round(y);
@@ -164,7 +172,19 @@
   async function build(data, today) {
     const rep = { errors: [], warnings: [], err(s, r, m) { this.errors.push(`${s}, row ${r}: ${m}`); }, warn(s, r, m) { this.warnings.push(`${s}, row ${r}: ${m}`); } };
     if (!data.__tables) data = tables(data, rep);
-    const R = {}, put = (c, rec) => { (R[c] = R[c] || {})[rec.id] = rec; };
+    const R = {}, firstRow = {};
+    const put = (c, rec, sheet, row, what) => {   // two rows that come out as the same record: never drop one silently
+      R[c] = R[c] || {}; const old = R[c][rec.id], k = c + '\u0001' + rec.id;
+      if (sheet && old !== undefined) {
+        if (JSON.stringify(old) === JSON.stringify(rec)) rep.warn(sheet, row, `same as row ${firstRow[k]}, loaded once`);
+        else rep.err(sheet, row, `same ${what} as row ${firstRow[k]}: change one of them or remove the extra row`);
+        return;
+      }
+      if (sheet) firstRow[k] = row;
+      R[c][rec.id] = rec;
+    };
+    const oddDate = (sheet, row, label, d) => { if (d && !(+d.slice(0, 4) >= 1990 && +d.slice(0, 4) <= 2100)) rep.warn(sheet, row, `${label} ${d} looks wrong`); };
+    const phoneChk = (sheet, row, label, v) => { if (v && v.replace(/\D/g, '').length < 10) rep.warn(sheet, row, `${label} "${v}" has fewer than 10 digits`); };
     const conv = (sheet, row, fn, value, label, required) => {
       let v; try { v = fn(value); } catch (e) { rep.err(sheet, row, `${label}: ${e.message}`); return null; }
       if (required && (v === '' || v == null || v === 0)) rep.err(sheet, row, `${label} is missing`);
@@ -179,6 +199,8 @@
       if (tid in team) rep.err('Team', n, `ID ${tid} is used twice`);
       team[tid] = { id: tid, name, role, email: asText(r['Email']).toLowerCase(), phone: asText(r['WhatsApp number']), color: COLORS[i % COLORS.length] };
       if (!team[tid].email) rep.warn('Team', n, `${name} has no email, so they cannot sign in yet`);
+      else if (!EMAIL_RE.test(team[tid].email)) rep.err('Team', n, `Email "${team[tid].email}" does not look like an email address`);
+      phoneChk('Team', n, 'WhatsApp number', team[tid].phone);
     });
     if (!Object.values(team).some(t => t.role === 'Principal Architect')) rep.err('Team', '-', 'nobody has the role Principal Architect');
     const principal = (Object.values(team).find(t => t.role === 'Principal Architect') || {}).id || '';
@@ -193,6 +215,8 @@
         email: asText(r['Email']), phone: asText(r['Phone']), addr: asText(r['Address']),
         owner: tm('Clients and contacts', n, r['Looked after by'], 'Looked after by') || principal,
         req: '', style: '', loc: '', budget: 0, ptype: '', source: 'Import', notes: asText(r['Notes']), follow: '', history: [], created: today };
+      if (contacts[cid].email && !EMAIL_RE.test(contacts[cid].email)) rep.warn('Clients and contacts', n, `Email "${contacts[cid].email}" does not look like an email address`);
+      phoneChk('Clients and contacts', n, 'Phone', contacts[cid].phone);
       put('contacts', contacts[cid]);
     }
 
@@ -211,10 +235,10 @@
       const cat = conv('Projects', n, P(CATS), r['Category'], 'Category') || 'Residential';
       projects[pid] = { id: pid, code, name: conv('Projects', n, asText, r['Project name'], 'Project name', true), cat, client,
         stage, desc: asText(r['Description']), site: asText(r['Site address']),
-        siteArea: conv('Projects', n, asNum, r['Site area (sq ft)'], 'Site area') || 0,
-        bua: conv('Projects', n, asNum, r['Built-up area (sq ft)'], 'Built-up area') || 0,
-        budget: conv('Projects', n, asNum, r['Project budget (₹)'], 'Project budget') || 0,
-        fee: conv('Projects', n, asNum, r['Total fee (₹)'], 'Total fee') || 0,
+        siteArea: conv('Projects', n, asAmount, r['Site area (sq ft)'], 'Site area') || 0,
+        bua: conv('Projects', n, asAmount, r['Built-up area (sq ft)'], 'Built-up area') || 0,
+        budget: conv('Projects', n, asAmount, r['Project budget (₹)'], 'Project budget') || 0,
+        fee: conv('Projects', n, asAmount, r['Total fee (₹)'], 'Total fee') || 0,
         start: conv('Projects', n, asDate, r['Start date'], 'Start date') || '',
         end: conv('Projects', n, asDate, r['Target completion'], 'Target completion') || '',
         principal, team: [...new Set([lead, ...others])].filter(Boolean),
@@ -223,6 +247,9 @@
         stages: [...DEFAULT_STAGES], incomeCat: cat === 'Interior Design' ? 'Interior Design Fees' : 'Architectural Consultancy Fees',
         hue: (i * 37) % 360 };
       if (!projects[pid].fee) rep.warn('Projects', n, `${code} has no fee, so fee claimability cannot be worked out`);
+      const st = projects[pid].start, en = projects[pid].end;
+      oddDate('Projects', n, 'Start date', st); oddDate('Projects', n, 'Target completion', en);
+      if (st && en && en < st) rep.warn('Projects', n, `Target completion ${en} is before the start date ${st}`);
       const { fee, ...rest } = projects[pid];
       put('projects', rest);
       put('projfees', { id: pid, fee });
@@ -239,37 +266,46 @@
     for (const r of data['Milestones'] || []) {
       const n = r._row, p = proj('Milestones', n, r['Project code']); if (!p) continue;
       const name = conv('Milestones', n, asText, r['Milestone'], 'Milestone', true);
-      put('milestones', { id: 'm-' + slug(p.code + '-' + name), pid: p.id, name, due: conv('Milestones', n, asDate, r['Due date'], 'Due date', true) || '', done: yn(r['Done?']) });
+      const due = conv('Milestones', n, asDate, r['Due date'], 'Due date', true) || ''; oddDate('Milestones', n, 'Due date', due);
+      put('milestones', { id: 'm-' + slug(p.code + '-' + name), pid: p.id, name, due, done: !!conv('Milestones', n, ynStrict, r['Done?'], 'Done?') }, 'Milestones', n, 'milestone name for this project');
     }
 
     for (const r of data['Tasks'] || []) {
       const n = r._row, p = proj('Tasks', n, r['Project code'], false);
       const title = conv('Tasks', n, asText, r['Task'], 'Task', true);
+      const due = conv('Tasks', n, asDate, r['Due date'], 'Due date') || ''; oddDate('Tasks', n, 'Due date', due);
       put('tasks', { id: 't-' + slug((p ? p.code : 'studio') + '-' + title).slice(0, 60), title, desc: '', pid: p ? p.id : '', mid: '',
         who: tm('Tasks', n, r['Assigned to'], 'Assigned to'), pri: conv('Tasks', n, P(PRI), r['Priority'], 'Priority') || 'Medium',
-        due: conv('Tasks', n, asDate, r['Due date'], 'Due date') || today,
+        due: due || today,
         status: conv('Tasks', n, P(TASK_STATUS), r['Status'], 'Status') || 'To do',
         cat: conv('Tasks', n, P(TASK_CATS), r['Type of work'], 'Type of work') || 'Documentation',
-        subs: [], comments: [], archived: false, created: today });
+        subs: [], comments: [], archived: false, created: today }, 'Tasks', n, 'task title for this project');
     }
 
     const invoices = {};
     for (const r of data['Invoices'] || []) {
       const n = r._row, no = conv('Invoices', n, asText, r['Invoice number'], 'Invoice number', true), p = proj('Invoices', n, r['Project code']);
+      if (no && no.toLowerCase() in invoices) { rep.err('Invoices', n, `invoice number ${no} is used twice`); continue; }
       if (!no || !p) continue;
       const date = conv('Invoices', n, asDate, r['Invoice date'], 'Invoice date', true) || '';
       const due = conv('Invoices', n, asDate, r['Due date'], 'Due date') || date;
-      const gst = conv('Invoices', n, asNum, r['GST %'], 'GST %');
+      oddDate('Invoices', n, 'Invoice date', date);
+      if (date && due && due < date) rep.warn('Invoices', n, `Due date ${due} is before the invoice date ${date}`);
+      const gst = conv('Invoices', n, asAmount, r['GST %'], 'GST %');
+      if (![null, 0, 5, 12, 18].includes(gst) && asText(r['GST %']) !== '') rep.warn('Invoices', n, `GST is ${g(gst)}%, usually 0, 5, 12 or 18`);
       invoices[no.toLowerCase()] = { id: 'i-' + slug(no), no, cid: p.client, pid: p.id, date, due,
-        items: [{ d: asText(r['Description']) || 'Professional fees', amt: conv('Invoices', n, asNum, r['Amount before GST (₹)'], 'Amount', true) || 0 }],
+        items: [{ d: asText(r['Description']) || 'Professional fees', amt: conv('Invoices', n, asAmount, r['Amount before GST (₹)'], 'Amount', true) || 0 }],
         gst: gst != null && asText(r['GST %']) !== '' ? gst : 18,
         cat: conv('Invoices', n, P(INCOME_CATS), r['Fee category'], 'Fee category') || p.incomeCat,
-        sent: asText(r['Sent to client?']) ? yn(r['Sent to client?']) : true, payments: [] };
+        sent: asText(r['Sent to client?']) ? !!conv('Invoices', n, ynStrict, r['Sent to client?'], 'Sent to client?') : true, payments: [] };
     }
     for (const r of data['Payments'] || []) {
       const n = r._row, inv = invoices[asText(r['Invoice number']).toLowerCase()];
       if (!inv) { rep.err('Payments', n, `invoice "${r['Invoice number'] ?? 'None'}" is not in the Invoices sheet`); continue; }
-      inv.payments.push({ d: conv('Payments', n, asDate, r['Date received'], 'Date received', true) || '', amt: conv('Payments', n, asNum, r['Amount received (₹)'], 'Amount', true) || 0,
+      const d = conv('Payments', n, asDate, r['Date received'], 'Date received', true) || '';
+      oddDate('Payments', n, 'Date received', d);
+      if (d && inv.date && d < inv.date) rep.warn('Payments', n, `received on ${d}, before the invoice date ${inv.date}`);
+      inv.payments.push({ d, amt: conv('Payments', n, asAmount, r['Amount received (₹)'], 'Amount', true) || 0,
         mode: conv('Payments', n, P(MODES), r['Mode'], 'Mode') || 'NEFT' });
     }
     for (const inv of Object.values(invoices)) {
@@ -282,14 +318,14 @@
     for (const r of data['Fee schedule'] || []) {
       const n = r._row, p = proj('Fee schedule', n, r['Project code']); if (!p) continue;
       const stage = conv('Fee schedule', n, asText, r['Stage name'], 'Stage name', true);
-      let pct = conv('Fee schedule', n, asNum, r['Share of fee (%)'], 'Share of fee', true) || 0;
+      let pct = conv('Fee schedule', n, asAmount, r['Share of fee (%)'], 'Share of fee', true) || 0;
       if (pct > 0 && pct <= 1) pct = pct * 100;
-      const amt = conv('Fee schedule', n, asNum, r['Amount (₹)'], 'Amount') || pyRound(p.fee * pct / 100);
+      const amt = conv('Fee schedule', n, asAmount, r['Amount (₹)'], 'Amount') || pyRound(p.fee * pct / 100);
       const trig = conv('Fee schedule', n, P(STAGES), r['Claimable when project reaches'], 'Claimable when', true) || '';
       const invno = asText(r['Invoice number']), inv = invno ? invoices[invno.toLowerCase()] : null;
       if (invno && !inv) rep.err('Fee schedule', n, `invoice "${invno}" is not in the Invoices sheet`);
       const k = kByP[p.id] || 0; kByP[p.id] = k + 1;
-      put('feestages', { id: 'fs-' + slug(p.code + '-' + stage), pid: p.id, k, stage, pct: pyRound(pct, 2), amount: pyRound(amt), trigger: trig, inv: inv ? inv.id : '' });
+      put('feestages', { id: 'fs-' + slug(p.code + '-' + stage), pid: p.id, k, stage, pct: pyRound(pct, 2), amount: pyRound(amt), trigger: trig, inv: inv ? inv.id : '' }, 'Fee schedule', n, 'stage name for this project');
     }
     for (const pid of Object.keys(kByP)) {
       const tot = Object.values(R.feestages || {}).filter(f => f.pid === pid).reduce((s, f) => s + f.pct, 0);
@@ -298,10 +334,10 @@
 
     for (const r of data['Expenses'] || []) {
       const n = r._row, p = proj('Expenses', n, r['Project code'], false);
-      const date = conv('Expenses', n, asDate, r['Date'], 'Date', true) || '';
+      const date = conv('Expenses', n, asDate, r['Date'], 'Date', true) || ''; oddDate('Expenses', n, 'Date', date);
       const key = [date, asText(r['Category']), asText(r['Amount (₹)']), asText(r['Project code']), asText(r['Note'])].join('|');
       put('expenses', { id: `e-${date}-` + (await sha1hex(key)).slice(0, 8), date, cat: conv('Expenses', n, P(EXP_CATS), r['Category'], 'Category') || 'Other Operational Expenses',
-        amt: conv('Expenses', n, asNum, r['Amount (₹)'], 'Amount', true) || 0, pid: p ? p.id : '', note: asText(r['Note']) });
+        amt: conv('Expenses', n, asAmount, r['Amount (₹)'], 'Amount', true) || 0, pid: p ? p.id : '', note: asText(r['Note']) }, 'Expenses', n, 'details');
     }
 
     for (const r of data['Drawings'] || []) {
@@ -310,7 +346,7 @@
       put('drawings', { id: 'dw-' + slug(p.code + '-' + no), pid: p.id, no, title: asText(r['Title']),
         disc: conv('Drawings', n, P(DISC), r['Discipline'], 'Discipline') || 'Architectural', rev: asText(r['Revision']) || 'R0',
         released: conv('Drawings', n, asDate, r['Released on'], 'Released on') || '', executed: conv('Drawings', n, asDate, r['Built at site on'], 'Built at site on') || '',
-        note: asText(r['Note']) });
+        note: asText(r['Note']) }, 'Drawings', n, 'drawing number for this project (one row per drawing, with its latest revision)');
     }
 
     for (const r of data['Site changes'] || []) {
@@ -320,12 +356,12 @@
       put('changes', { id: 'ch-' + slug(p.code + '-' + desc).slice(0, 60), pid: p.id, date, source: 'Import', raisedBy: asText(r['Raised by']), loggedBy: p.team[0] || principal,
         desc, affects: asText(r['Affects']).split(',').filter(x => x.trim() && DISC.some(d => d.toLowerCase().includes(x.trim().toLowerCase()))).map(x => pick(x, DISC)),
         step, confirmed: si >= 1 ? date : '', revised: si >= 2 ? date : '', verified: si >= 3 ? date : '',
-        drawings: asText(r['Drawings affected']).split(',').map(x => x.trim()).filter(Boolean), cost: '' });
+        drawings: asText(r['Drawings affected']).split(',').map(x => x.trim()).filter(Boolean), cost: '' }, 'Site changes', n, 'description for this project');
     }
 
     for (const r of data['WhatsApp groups'] || []) {
       const n = r._row, p = proj('WhatsApp groups', n, r['Project code']);
-      if (p) put('groups', { id: 'g-' + p.id, pid: p.id, name: asText(r['Group name']) || 'HA · ' + p.name, gid: '' });
+      if (p) put('groups', { id: 'g-' + p.id, pid: p.id, name: asText(r['Group name']) || 'HA · ' + p.name, gid: '' }, 'WhatsApp groups', n, 'project (one group per project)');
     }
 
     const digits = v => (v || '').replace(/\D/g, '').slice(-10), seen = {};
