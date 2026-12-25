@@ -153,8 +153,8 @@
     ${Q.some(q => q.answered) ? `<details style="margin-top:10px"><summary class="note">Answered (${Q.filter(q => q.answered).length})</summary><ul class="list">${Q.filter(q => q.answered).map(q => `<li style="display:block"><div>${esc(q.text)}</div><div class="note">→ ${esc(q.answer)} · ${esc(HA.pname(q.answeredBy) || q.answeredBy)} · ${dtl(q.answered)}</div></li>`).join('')}</ul></details>` : ''}</div></div>
     <div class="card"><h2>Messages</h2>${M.length ? `<div class="wafeed">${M.map(m => `<div class="wam"><div class="row" style="justify-content:space-between;gap:8px"><b style="font-weight:500">${esc(m.from)}</b><span class="note">${dtl(m.at)}</span></div><div>${KIND[m.kind] ? KIND[m.kind] + ' ' : ''}${esc(m.text)}</div>${m.tag && TAGS[m.tag] ? `<div style="margin-top:4px">${chip(TAGS[m.tag][0], TAGS[m.tag][1])}</div>` : ''}</div>`).join('')}</div>` : empty('No messages yet. Once the WhatsApp group is connected, messages appear here sorted into tasks, questions and site changes.')}</div>`;
   };
-  HA.A.qanswer = el => { const q = db().questions.find(x => x.id === el.dataset.id); HA.form('Answer: ' + q.text, [{ k: 'answer', l: 'Answer', t: 'textarea', req: 1 }], null, o => { q.answer = o.answer; q.answered = new Date().toISOString().slice(0, 16); q.answeredBy = db().me; HA.act('approval', 'Question answered: ' + q.text, q.pid); }, { sub: 'Asked by ' + esc(q.by) }); };
-  HA.A.qadd = el => HA.form('Add an open question', [{ k: 'text', l: 'Question', t: 'textarea', req: 1 }, { k: 'by', l: 'Asked by', req: 1 }, { k: 'source', l: 'Where', t: 'select', o: ['WhatsApp', 'Site meeting', 'Call', 'Email'] }], null, o => { db().questions.push(Object.assign({ id: HA.nid('q'), pid: el.dataset.id, at: new Date().toISOString().slice(0, 16), answered: '', answer: '', answeredBy: '' }, o)); });
+  HA.A.qanswer = el => { const q = db().questions.find(x => x.id === el.dataset.id); HA.form('Answer: ' + q.text, [{ k: 'answer', l: 'Answer', t: 'textarea', req: 1 }], null, o => { q.answer = o.answer; q.answered = HA.stamp(); q.answeredBy = db().me; HA.act('approval', 'Question answered: ' + q.text, q.pid); }, { sub: 'Asked by ' + esc(q.by) }); };
+  HA.A.qadd = el => HA.form('Add an open question', [{ k: 'text', l: 'Question', t: 'textarea', req: 1 }, { k: 'by', l: 'Asked by', req: 1 }, { k: 'source', l: 'Where', t: 'select', o: ['WhatsApp', 'Site meeting', 'Call', 'Email'] }], null, o => { db().questions.push(Object.assign({ id: HA.nid('q'), pid: el.dataset.id, at: HA.stamp(), answered: '', answer: '', answeredBy: '' }, o)); });
   HA.A.grpedit = el => { const D = db(), p = HA.proj(el.dataset.id), g = D.groups.find(x => x.pid === p.id); HA.form('Project WhatsApp group', [{ k: 'name', l: 'Group name', req: 1, def: 'HA · ' + p.name }, { k: 'gid', l: 'WhatsApp group ID (filled in automatically when the group is created)' }], g, o => { if (g) Object.assign(g, o); else D.groups.push(Object.assign({ id: 'g-' + p.id, pid: p.id }, o)); }, { del: g ? () => { D.groups = D.groups.filter(x => x !== g); } : null }); };
 
   HA.WS = { drawreg: drawTab, changes: changesTab, wa: waTab, fees: feesTab };
@@ -216,7 +216,7 @@ I have read and understood this notice.
 Name:                     Signature:                     Date:`;
   const seenLabel = d => {
     if (!d.lastSeen) return ['Waiting for first report', 'w'];
-    const mins = (Date.now() - new Date(d.lastSeen).getTime()) / 6e4;
+    const mins = (Date.now() - Date.parse(d.lastSeen.slice(0, 16) + ':00+05:30')) / 6e4;   // stored in Indian time
     if (mins < 20) return ['Reporting now', 'ok'];
     if (d.lastSeen.slice(0, 10) === HA.today()) return ['Reported today, ' + d.lastSeen.slice(11, 16), 'ok'];
     return ['Last report ' + HA.fd(d.lastSeen.slice(0, 10)), 'w'];

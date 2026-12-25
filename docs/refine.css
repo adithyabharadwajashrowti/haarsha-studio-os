@@ -72,3 +72,6 @@ td.num,th.num{font-variant-numeric:tabular-nums}
 .impd{border:1px solid var(--line);border-radius:8px;margin:0 0 8px;background:var(--bg)}
 .impd>summary{cursor:pointer;padding:10px 12px;font-weight:500;min-height:24px}
 .impd .scroll{padding:0 12px 10px}
+
+/* a form's kept draft */
+.draftbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--stone);border-left:3px solid var(--acc, #9a5b3d);padding:10px 12px;border-radius:0 8px 8px 0;margin:0 0 12px;font-size:14px}

@@ -22,8 +22,22 @@
   HA.reset = () => { if (HA.mode === 'live') return; DB = HA.seed(); HA.save(); };
   HA.nid = p => p + (++DB.seq);
 
+  // ---------- diagnostics: the last 50 problems, kept on this device only ----------
+  // No record content, names, emails, phone numbers, tokens or file contents: just when, where and what kind of failure.
+  const clean = m => String(m || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]').replace(/\+?\d[\d\s-]{7,}\d/g, '[number]').slice(0, 200);
+  HA.VERSION = 'v7 (2026-12-25)';
+  HA.diag = (kind, msg) => { try { const L = JSON.parse(localStorage.getItem('ha-diag') || '[]'); L.push({ at: new Date().toISOString(), kind, msg: clean(msg), screen: location.hash.split('/')[0].slice(0, 30) }); localStorage.setItem('ha-diag', JSON.stringify(L.slice(-50))); } catch (e) { } };
+  addEventListener('error', e => HA.diag('error', e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')));
+  addEventListener('unhandledrejection', e => HA.diag('promise', e.reason?.message || e.reason));
+  HA.diagText = () => { let L = []; try { L = JSON.parse(localStorage.getItem('ha-diag') || '[]'); } catch (e) { }
+    const ua = navigator.userAgent, plat = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'other';
+    return [`Studio OS diagnostics · ${new Date().toISOString()}`, `App ${HA.VERSION || ''} · ${plat} · ${matchMedia('(display-mode: standalone)').matches ? 'installed app' : 'browser'} · ${innerWidth}×${innerHeight} · ${navigator.onLine ? 'online' : 'offline'} · sync ${HA.live?.status || HA.mode}`, ...L.map(x => `${x.at} ${x.kind} [${x.screen}] ${x.msg}`)].join('\n'); };
+
   // ---------- dates and money ----------
-  const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+  // the studio works in Indian time: "today" and time stamps follow IST whatever the device's own time zone
+  const istNow = () => new Date(Date.now() + 19800000).toISOString();
+  HA.stamp = () => istNow().slice(0, 16);
+  const today = () => { const [y, m, d] = istNow().slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
   HA.today = () => HA.iso(today());
   const pd = s => { if (!s) return null; const [a, b, c] = s.slice(0, 10).split('-').map(Number); return new Date(a, b - 1, c || 1); };
   HA.pd = pd;
@@ -67,7 +81,7 @@
     const i = p.stages.indexOf(p.stage); return i < 0 ? 0 : Math.round(i / (p.stages.length - 1) * 100);
   };
   HA.overdue = t => t.status !== 'Done' && !t.archived && HA.days(t.due) < 0;
-  HA.act = (type, t, pid) => { DB.activity.unshift({ id: HA.nid('ac'), d: new Date().toISOString().slice(0, 16), type, t, pid: pid || '', by: DB.me }); };
+  HA.act = (type, t, pid) => { DB.activity.unshift({ id: HA.nid('ac'), d: HA.stamp(), type, t, pid: pid || '', by: DB.me }); };
 
   // ---------- roles ----------
   const ALL = ['overview', 'actions', 'crm', 'projects', 'calendar', 'tasks', 'marketing', 'finance', 'documents', 'reports', 'team', 'pcs', 'settings'];
@@ -126,8 +140,31 @@
   // ---------- overlay: forms and drawers ----------
   const layer = () => $('layer');
   let lastFocus = null;
-  HA.close = () => { layer().innerHTML = ''; lastFocus?.focus?.(); };
+  // A panel adds one step to the browser history, so the phone's Back button (and the iPhone back swipe) closes it
+  // instead of leaving the screen. A form with changes asks before they are thrown away.
+  let panelHist = false, ignorePop = false;
+  const formVals = f => JSON.stringify([...f.querySelectorAll('input,select,textarea')].map(e => e.type === 'file' ? e.files.length : e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.value));
+  HA.formDirty = () => { const f = $('mf'); return !!(f && f.dataset.init !== undefined && formVals(f) !== f.dataset.init); };
+  const shut = () => { layer().innerHTML = ''; lastFocus?.focus?.(); };
+  HA.close = force => {
+    if (!layer().innerHTML) return true;
+    if (force !== true && !HA._saving && HA.formDirty() && !confirm('Discard the changes in this form?')) return false;
+    if (force !== true) HA.dropDraft?.();
+    shut();
+    if (panelHist) { panelHist = false; ignorePop = true; history.back(); }
+    return true;
+  };
+  addEventListener('hashchange', () => { panelHist = false; });   // a link inside a panel moved on; its history step stays behind harmlessly
+  addEventListener('popstate', () => {
+    if (ignorePop) { ignorePop = false; return; }   // our own step back after closing
+    if (!panelHist) return;
+    panelHist = false;
+    if (HA.formDirty() && !confirm('Discard the changes in this form?')) { history.pushState({ haPanel: 1 }, ''); panelHist = true; return; }
+    HA.dropDraft?.(); shut();
+  });
+  document.addEventListener('focusin', e => { if (e.target.matches?.('input,textarea,select') && e.target.closest('#layer .mo') && matchMedia('(max-width: 760px)').matches) setTimeout(() => e.target.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 300); });
   HA.openPanel = (html, opt = {}) => {
+    if (!panelHist && !layer().innerHTML) { try { history.pushState({ haPanel: 1 }, ''); panelHist = true; } catch (e) { } }
     lastFocus = document.activeElement;
     layer().innerHTML = `<div class="ov ${opt.drawer ? 'dr' : ''}" data-a="ovclose"><div class="mo ${opt.wide ? 'wide' : ''}" role="dialog" aria-modal="true"><button class="x" data-a="close" aria-label="Close">${HA.icon('x')}</button>${html}</div></div>`;
     const f = layer().querySelector('input,select,textarea,button:not(.x)'); (f || layer().querySelector('.x'))?.focus();
@@ -152,6 +189,22 @@
   };
   HA.form = (title, fields, data, onSave, o = {}) => {
     HA.openPanel(`<h2>${esc(title)}</h2>${o.sub ? `<p class="muted" style="margin:0">${o.sub}</p>` : ''}<form id="mf" novalidate><div class="fg">${fields.map(f => field(f, data?.[f.k])).join('')}</div><div class="ferr" id="ferr"></div><div class="row"><button class="btn" type="submit">${esc(o.save || 'Save')}</button><button class="btn g" type="button" data-a="close">Cancel</button>${o.del ? '<button class="btn d" type="button" id="mfdel" style="margin-left:auto">Delete</button>' : ''}</div></form>`, { wide: o.wide });
+    const mf = $('mf'); mf.dataset.init = formVals(mf);
+    // a draft of what was typed survives the app being closed; offered back the next time the same form opens
+    const dkey = 'ha-draft:' + (HA.member?.email || 'demo') + ':' + title + ':' + (data?.id || 'new');
+    HA.dropDraft = () => { try { localStorage.removeItem(dkey); } catch (e) { } };
+    const keepDraft = () => { if (!$('mf')) return; try { if (HA.formDirty()) localStorage.setItem(dkey, JSON.stringify({ at: Date.now(), v: [...mf.querySelectorAll('[id^=f_]')].filter(e => e.type !== 'file').map(e => [e.id, e.type === 'checkbox' ? e.checked : e.value]) })); } catch (e) { } };
+    let dt = null; mf.addEventListener('input', () => { clearTimeout(dt); dt = setTimeout(keepDraft, 500); });
+    document.addEventListener('visibilitychange', function once() { if (!$('mf')) return document.removeEventListener('visibilitychange', once); if (document.visibilityState === 'hidden') keepDraft(); });
+    try {
+      const d = JSON.parse(localStorage.getItem(dkey) || 'null');
+      if (d && Date.now() - d.at < 7 * 864e5) {
+        const when = new Date(d.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        mf.insertAdjacentHTML('afterbegin', `<div class="draftbar" role="status">Unsaved changes from ${esc(when)} were kept. <button type="button" class="btn s" id="mfrestore">Restore them</button> <button type="button" class="btn s g" id="mfdiscard">Discard</button></div>`);
+        $('mfrestore').onclick = () => { d.v.forEach(([id, v]) => { const e = $(id); if (!e) return; if (e.type === 'checkbox') e.checked = v; else e.value = v; }); mf.querySelector('.draftbar').remove(); };
+        $('mfdiscard').onclick = () => { HA.dropDraft(); mf.querySelector('.draftbar').remove(); };
+      }
+    } catch (e) { }
     $('mf').addEventListener('submit', e => {
       e.preventDefault(); const out = {};
       for (const f of fields) {
@@ -163,10 +216,11 @@
         if (f.req && (out[f.k] === '' || (f.t === 'file' && !out[f.k].length))) { HA.fieldErr(el, f.l + ' is required.'); return; }
         if (f.t === 'email' && out[f.k] && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out[f.k])) { HA.fieldErr(el, 'That email address doesn\'t look right.'); return; }
       }
-      const r = onSave(out); if (r === false) return;
-      HA.save(); HA.close(); HA.render();
+      HA._saving = true; let r; try { r = onSave(out); } finally { HA._saving = false; } if (r === false) return;
+      HA.dropDraft(); HA.save(); HA.close(true); HA.render();
+      if (HA.mode === 'live' && (!navigator.onLine || ['offline', 'cached', 'signin'].includes(HA.live?.status))) HA.toast('Saved on this device. It will be sent to the studio database when the connection is back.');
     });
-    if (o.del) $('mfdel').addEventListener('click', () => { if ($('mfdel').dataset.sure) { o.del(); HA.save(); HA.close(); HA.render(); } else { $('mfdel').dataset.sure = 1; $('mfdel').textContent = 'Click again to delete'; } });
+    if (o.del) $('mfdel').addEventListener('click', () => { if ($('mfdel').dataset.sure) { o.del(); HA.dropDraft(); HA.save(); HA.close(true); HA.render(); } else { $('mfdel').dataset.sure = 1; $('mfdel').textContent = 'Click again to delete'; } });
   };
   HA.toast = t => { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(HA._tt); HA._tt = setTimeout(() => el.style.display = 'none', 2600); };
   HA.copy = async (text, what) => { try { await navigator.clipboard.writeText(text); HA.toast(what + ' copied to clipboard'); } catch (e) { HA.openPanel(`<h2>Copy ${esc(what)}</h2><p class="muted">Your browser blocked the clipboard. Select all and copy:</p><textarea style="width:100%;min-height:240px;font-size:13px" readonly>${esc(text)}</textarea>`); } };
@@ -326,6 +380,8 @@
     { k: 'pid', l: 'Project', t: 'select', o: HA.oProj(), blank: 'No project' }, { k: 'cid', l: 'Client', t: 'select', o: HA.oContacts(), blank: 'No client' },
     { k: 'access', l: 'Who can see it', t: 'select', o: HA.ACCESS, def: 'Project team' }, { k: 'tags', l: 'Tags (comma separated)' }
   ], preset, o => {
+    const empty = [...o.files].find(f => !f.size);
+    if (empty) { HA.$('ferr').textContent = `${empty.name} is empty (0 bytes). Check the file and choose it again.`; return false; }
     const big = [...o.files].find(f => f.size > HA.DOCMAX);
     if (big) { HA.$('ferr').textContent = `${big.name} is ${(big.size / 1048576).toFixed(0)} MB. Files can be up to ${HA.DOCMAX / 1048576} MB; split the set or save it as a smaller PDF.`; return false; }
     const live = HA.docFiles.live();

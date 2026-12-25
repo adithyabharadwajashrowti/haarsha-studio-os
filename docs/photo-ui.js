@@ -14,7 +14,7 @@
   HA.pcard = (p, i) => {
     const L = HA.photos(p.id); if (!L.length) return sketchCard(p, i).replace('class="pc2', 'class="pc2 drawn');
     const big = i % 5 === 0, pr = HA.progress(p), s = HA.state(p);
-    return `<a class="pc2 photo ${big ? 'big' : ''}" href="#p-${p.id}"><div class="im">${HA.img(L[0].f, p.name + ': ' + L[0].cap, big)}</div><div class="sh"></div><div class="tp"><span class="eyebrow">${esc(p.cat)}</span><span class="pill">${s === 'Completed' ? 'Completed ' + HA.pd(p.end).getFullYear() : esc(s)}</span></div>
+    return `<a class="pc2 photo ${big ? 'big' : ''}" href="#p-${p.id}"><div class="im">${HA.img(L[0].f, p.name + ': ' + L[0].cap, big)}</div><div class="sh"></div><div class="tp"><span class="eyebrow">${esc(p.cat)}</span><span class="pill">${s === 'Completed' ? 'Completed' + (p.end ? ' ' + HA.pd(p.end).getFullYear() : '') : esc(s)}</span></div>
       <div class="bt"><span class="eyebrow">${esc(p.code)} · Published work · ${L.length} photographs</span><h3>${esc(p.name)}</h3><div class="lo">${esc(p.site || '')}${p.bua ? ' · ' + p.bua.toLocaleString('en-IN') + ' sq ft built' : ''}</div>
       <div class="ft"><span>${esc(p.stage)}</span><span>${pr}%</span></div><div class="pb"><i style="width:${pr}%"></i></div></div></a>`;
   };

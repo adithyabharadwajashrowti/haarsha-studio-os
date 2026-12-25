@@ -124,6 +124,48 @@
 
   // ---------- sync engine ----------
   const K = (c, id) => c + '\u0001' + id;
+  // ---------- combining two people's changes to the same record ----------
+  // base = the version both started from, mine = this device, theirs = the database now.
+  // Fields only one side changed take that side; lists of entries (payments, history, comments) keep both sides' additions;
+  // a field both changed differently keeps this device's value and is reported (the other version stays in the audit log).
+  const J = v => JSON.stringify(v);
+  const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+  function merge3(b, m, t, clash, path = '') {
+    if (J(m) === J(t)) return m;
+    if (J(m) === J(b)) return t;
+    if (J(t) === J(b)) return m;
+    if (Array.isArray(m) && Array.isArray(t)) return mergeList(Array.isArray(b) ? b : [], m, t, clash, path);
+    if (isObj(m) && isObj(t)) {
+      const base = isObj(b) ? b : {}, out = {};
+      for (const k of new Set([...Object.keys(t), ...Object.keys(m)])) {
+        const inM = k in m, inT = k in t, inB = k in base;
+        if (!inM && inT) { if (inB && J(t[k]) === J(base[k])) continue; out[k] = t[k]; if (inB) clash.push(path + k); continue; }   // I removed it
+        if (inM && !inT) { if (inB && J(m[k]) === J(base[k])) continue; out[k] = m[k]; continue; }                                 // they removed it
+        out[k] = merge3(base[k], m[k], t[k], clash, path + k + '.');
+      }
+      return out;
+    }
+    clash.push(path.replace(/\.$/, '') || 'value');
+    return m;
+  }
+  function mergeList(b, m, t, clash, path) {
+    const byId = a => a.every(x => isObj(x) && x.id != null);
+    if (byId(b) && byId(m) && byId(t)) {
+      const B = new Map(b.map(x => [String(x.id), x])), M = new Map(m.map(x => [String(x.id), x])), T = new Map(t.map(x => [String(x.id), x])), out = [];
+      for (const id of new Set([...T.keys(), ...M.keys()])) {
+        const bx = B.get(id), mx = M.get(id), tx = T.get(id);
+        if (!mx && tx) { if (bx && J(tx) === J(bx)) continue; out.push(tx); continue; }
+        if (mx && !tx) { if (bx && J(mx) === J(bx)) continue; out.push(mx); continue; }
+        out.push(bx ? merge3(bx, mx, tx, clash, path + id + '.') : J(mx) === J(tx) ? mx : merge3({}, mx, tx, clash, path + id + '.'));
+      }
+      return out;
+    }
+    const bs = new Set(b.map(J)), ms = new Set(m.map(J)), ts = new Set(t.map(J));
+    const out = t.filter(x => !(bs.has(J(x)) && !ms.has(J(x))));
+    m.forEach(x => { if (!bs.has(J(x)) && !ts.has(J(x))) out.push(x); });
+    return out;
+  }
+  HA._merge3 = merge3;   // for tests
   function snapshot(DB) {
     const m = new Map();
     Object.keys(DB).forEach(c => {
@@ -142,27 +184,64 @@
   function readUnsent(email) { try { return JSON.parse(localStorage.getItem(UNSENT(email)) || 'null'); } catch (e) { return null; } }
   // Re-applies changes that never reached the database to the freshly loaded rows.
   // Edits and new records are kept; a deletion is only repeated if nobody changed that record since.
+  const mergedOnOpen = [];
   function applyUnsent(rows, email) {
     const u = readUnsent(email); if (!u) return 0;
     const idx = new Map(rows.map((r, i) => [K(r.collection, String(r.id)), i])); let n = 0;
-    (u.up || []).forEach(x => { const k = K(x.c, x.id), i = idx.get(k); if (i != null) rows[i] = { collection: x.c, id: x.id, data: x.data, _unsent: 1 }; else { idx.set(k, rows.length); rows.push({ collection: x.c, id: x.id, data: x.data, _unsent: 1 }); } n++; });
+    (u.up || []).forEach(x => { const k = K(x.c, x.id), i = idx.get(k);
+      if (i != null && x.was !== undefined && J(rows[i].data) !== x.was) { const clash = []; rows[i] = { collection: x.c, id: x.id, data: merge3(JSON.parse(x.was), x.data, rows[i].data, clash), _unsent: 1 }; n++; if (clash.length) mergedOnOpen.push(x.c); return; }
+      if (i != null) rows[i] = { collection: x.c, id: x.id, data: x.data, _unsent: 1 }; else { idx.set(k, rows.length); rows.push({ collection: x.c, id: x.id, data: x.data, _unsent: 1 }); } n++; });
     (u.del || []).forEach(x => { const i = idx.get(K(x.c, x.id)); if (i != null && JSON.stringify(rows[i].data) === x.was) { rows[i] = null; n++; } });
     for (let i = rows.length - 1; i >= 0; i--) if (!rows[i]) rows.splice(i, 1);
     return n;
   }
+  // the last data this device saw, so the app can open without a connection. Cleared on sign-out.
+  const CACHE = email => 'cache:' + email;
+  let cacheT = null;
+  function saveCache(member, rows) { clearTimeout(cacheT); cacheT = setTimeout(() => { try { HA.SI?.idb?.put(CACHE(member.email), { at: Date.now(), member, rows }); } catch (e) { } }, 300); }
+  async function readCache(email) { try { return await HA.SI?.idb?.get(CACHE(email)); } catch (e) { return null; } }
   function makeSync(sb, member, rows) {
     const last = new Map(rows.map(r => [K(r.collection, String(r.id)), JSON.stringify(r.data)]));   // what the database holds
     const keepUnsent = () => {
       try {
         const now = snapshot(HA.db()), up = [], del = [];
-        now.forEach((v, k) => { if (last.get(k) !== v) { const [c, id] = k.split('\u0001'); up.push({ c, id, data: JSON.parse(v) }); } });
+        now.forEach((v, k) => { if (last.get(k) !== v) { const [c, id] = k.split('\u0001'); up.push({ c, id, data: JSON.parse(v), was: last.get(k) }); } });
         last.forEach((v, k) => { if (!now.has(k)) { const [c, id] = k.split('\u0001'); del.push({ c, id, was: v }); } });
         if (up.length || del.length) localStorage.setItem(UNSENT(member.email), JSON.stringify({ at: Date.now(), up, del })); else localStorage.removeItem(UNSENT(member.email));
       } catch (e) { }
     };
     let timer = null, busy = false, again = false, retry = null, renderPending = false, fails = 0;
+    async function serverRows(list) {
+      const by = {}, out = new Map();
+      list.forEach(r => (by[r.collection] = by[r.collection] || []).push(String(r.id)));
+      for (const [c, ids] of Object.entries(by)) for (let i = 0; i < ids.length; i += 150) {
+        const { data, error } = await sb.from('records').select('collection,id,data').eq('collection', c).in('id', ids.slice(i, i + 150));
+        if (error) throw error;
+        (data || []).forEach(r => out.set(K(r.collection, String(r.id)), r.data));
+      }
+      return out;
+    }
+    // puts a record's database version (or a combined version) into what this device shows; undefined removes it
+    function setLocal(c, id, data) {
+      const DB = HA.db();
+      if (c === 'meta') { if (data !== undefined) DB[id] = data; return; }
+      if (c === 'projfees') { if (data !== undefined) feeRow[id] = data; const pr = (DB.projects || []).find(r => String(r.id) === String(id)); if (pr) pr.fee = data?.fee || 0; return; }
+      const L = DB[c] = DB[c] || [], i = L.findIndex(r => String(r.id) === String(id));
+      if (data === undefined) { if (i > -1) L.splice(i, 1); return; }
+      const rec = c === 'projects' ? { ...data, fee: i > -1 ? L[i].fee : pendingFee[id] || 0 } : data;
+      if (i > -1) L[i] = rec; else L.push(rec);
+    }
+    // what this device currently holds for a record, in the form it is sent to the database
+    function localJSON(c, id) {
+      const DB = HA.db();
+      if (c === 'meta') return DB[id] === undefined ? undefined : J(DB[id]);
+      const r = (DB[c] || []).find(x => String(x.id) === String(id)); if (!r) return undefined;
+      if (c === 'projects' && 'fee' in r) { const { fee, ...rest } = r; return J(rest); }
+      return J(r);
+    }
+    const authErr = e => e && (e.code === 'PGRST301' || e.code === 'PGRST302' || e.status === 401 || /jwt|token.*expired|invalid claim|not authenticated|JWSError/i.test(e.message || ''));
     const S = {
-      status: 'saved', err: '',
+      status: 'saved', err: '', clashes: [],
       set(st, err) { S.status = st; S.err = err || ''; document.dispatchEvent(new CustomEvent('ha:sync', { detail: S })); },
       queue() {
         try { localStorage.setItem('ha-read-' + member.email, JSON.stringify(HA.db().read || [])); } catch (e) { }
@@ -174,12 +253,35 @@
         const now = snapshot(HA.db()), up = [], del = {};
         now.forEach((v, k) => { if (last.get(k) !== v) up.push(k); });
         last.forEach((v, k) => { if (!now.has(k)) { const [c, id] = k.split('\u0001'); (del[c] = del[c] || []).push(id); } });
+        if (!up.length && !Object.keys(del).length && S.status === 'cached') { busy = false; return; }   // opened without a connection and nothing to send: still offline
         try {
-          for (let i = 0; i < up.length; i += 500) {
-            const chunk = up.slice(i, i + 500).map(k => { const [c, id] = k.split('\u0001'); return { collection: c, id, data: JSON.parse(now.get(k)) }; });
-            const { error } = await sb.from('records').upsert(chunk, { onConflict: 'collection,id' });
-            if (error) { if (denied(error)) { chunk.forEach(r => last.set(K(r.collection, r.id), JSON.stringify(r.data))); HA.toast?.('Not saved: your role cannot change this.'); continue; } throw error; }
-            chunk.forEach(r => last.set(K(r.collection, r.id), JSON.stringify(r.data)));
+          let merged = 0, refused = 0;
+          for (let i = 0; i < up.length; i += 300) {
+            const chunk = up.slice(i, i + 300).map(k => { const [c, id] = k.split('\u0001'); return { collection: c, id, data: JSON.parse(now.get(k)) }; });
+            // what the database holds now: if someone else changed a record since this device last saw it, combine the two
+            const srv = await serverRows(chunk);
+            for (const r of chunk) {
+              const k = K(r.collection, r.id), base = last.get(k), cur = srv.get(k);
+              if (cur === undefined || J(cur) === base || base === undefined && cur === undefined) continue;
+              const clash = [];
+              r.data = merge3(base === undefined ? {} : JSON.parse(base), r.data, cur, clash);
+              setLocal(r.collection, r.id, r.data); merged++;
+              if (clash.length) S.clashes.push({ c: r.collection, id: r.id, fields: clash, at: Date.now() });
+            }
+            let { error } = await sb.from('records').upsert(chunk, { onConflict: 'collection,id' });
+            if (error && denied(error)) {
+              // find the records this role may not change, save the rest, and show the database's version of the refused ones again
+              error = null;
+              for (const r of chunk) {
+                const { error: e1 } = await sb.from('records').upsert([r], { onConflict: 'collection,id' });
+                if (!e1) { last.set(K(r.collection, r.id), J(r.data)); continue; }
+                if (!denied(e1)) throw e1;
+                refused++; const back = srv.get(K(r.collection, r.id));
+                setLocal(r.collection, r.id, back);
+                if (back === undefined) last.delete(K(r.collection, r.id)); else last.set(K(r.collection, r.id), J(back));
+              }
+            } else if (error) throw error;
+            else chunk.forEach(r => last.set(K(r.collection, r.id), J(r.data)));
           }
           for (const c of Object.keys(del)) {
             const ids = del[c];
@@ -187,18 +289,46 @@
               const part = ids.slice(i, i + 200);
               const { error } = await sb.from('records').delete().eq('collection', c).in('id', part);
               if (error && !denied(error)) throw error;
+              if (error) { refused += part.length; const back = await serverRows(part.map(id => ({ collection: c, id }))); part.forEach(id => { const v = back.get(K(c, id)); if (v !== undefined) { setLocal(c, id, v); last.set(K(c, id), J(v)); } else last.delete(K(c, id)); }); continue; }
               part.forEach(id => last.delete(K(c, id)));
             }
           }
           S.set('saved'); try { localStorage.removeItem(UNSENT(member.email)); } catch (e) { }
-          fails = 0;
+          fails = 0; S.lastSaved = Date.now();
+          if (S.needRecon) S.reconcile();
+          if (refused) { HA.toast?.(`Not saved: your role cannot change ${refused === 1 ? 'that record' : refused + ' of those records'}. The saved version is shown again.`); S.rerender(); }
+          else if (merged) { HA.toast?.(S.clashes.length ? 'Someone else changed the same record at the same time. Both sets of changes were combined; where you both changed the same detail, yours was kept.' : 'Combined with changes someone else made at the same time.'); S.rerender(); }
         } catch (e) {
-          S.set('offline', e.message || String(e)); keepUnsent();
+          if (authErr(e)) {
+            const { error: re } = await sb.auth.refreshSession().catch(x => ({ error: x }));
+            if (!re) { retry = setTimeout(S.flush, 500); return; }
+            keepUnsent(); S.set('signin', 'Your sign-in has expired.'); HA.diag?.('auth', 'session expired during save'); return;
+          }
+          S.set('offline', e.message || String(e)); keepUnsent(); S.needRecon = true; HA.diag?.('sync', e.message || e);
           retry = setTimeout(S.flush, Math.min(30000, 4000 * 2 ** Math.min(fails++, 3)));
         } finally {
           busy = false;
           if (again) { again = false; S.flush(); }
         }
+      },
+      // after the app was away (background, no signal): fetch what changed or was deleted meanwhile, and check access
+      async reconcile() {
+        if (S.reconciling) return; S.reconciling = true;
+        try {
+          const { data: m, error: me } = await sb.from('members').select('*').eq('email', member.email).maybeSingle();
+          if (me) throw me;
+          if (!m || m.active === false || m.role !== member.role) { keepUnsent(); S.set('reload', 'Your access changed.'); HA.toast?.('Your access to Studio OS has changed. Reloading…'); setTimeout(() => location.reload(), 1800); return; }
+          const rows = await fetchRecords(sb), seen = new Set();
+          S.batching = true;
+          rows.forEach(r => { const k = K(r.collection, String(r.id)); seen.add(k); if (last.get(k) !== J(r.data)) S.apply({ eventType: 'UPDATE', new: r }); });
+          [...last.keys()].forEach(k => { if (!seen.has(k)) { const [c, id] = k.split('\u0001'); S.apply({ eventType: 'DELETE', old: { collection: c, id } }); } });
+          S.batching = false; S.rerender();
+          saveCache(member, rows); S.lastSync = Date.now(); S.needRecon = false; S.cachedAt = null;
+          if (S.status === 'cached') S.set('saved');
+          if (S.status === 'offline') S.flush();
+        } catch (e) {
+          if (authErr(e)) { keepUnsent(); S.set('signin', 'Your sign-in has expired.'); }
+        } finally { S.reconciling = false; S.batching = false; }
       },
       apply(p) {
         const row = (p.eventType === 'DELETE' ? p.old : p.new) || {};
@@ -206,12 +336,22 @@
         const c = row.collection, id = String(row.id), k = K(c, id), DB = HA.db();
         if (p.eventType === 'DELETE') {
           if (!last.has(k)) return;
+          const mine = localJSON(c, id), was = last.get(k);
           last.delete(k);
+          if (mine !== undefined && mine !== was) { S.queue(); HA.toast?.('A record you were editing was deleted on another device. Your version was kept.'); return; }
           if (c === 'meta' || c === 'projfees') return;
           if (Array.isArray(DB[c])) { const i = DB[c].findIndex(r => String(r.id) === id); if (i > -1) DB[c].splice(i, 1); }
         } else {
           const s = JSON.stringify(row.data);
           if (last.get(k) === s) return;          // our own echo
+          // this device has an unsent edit to the same record: combine instead of replacing it
+          const base = last.get(k), mine = localJSON(c, id);
+          if (base !== undefined && mine !== undefined && mine !== base && c !== 'projfees') {
+            last.set(k, s);
+            const clash = []; setLocal(c, id, merge3(JSON.parse(base), JSON.parse(mine), row.data, clash));
+            if (clash.length) S.clashes.push({ c, id, fields: clash, at: Date.now() });
+            S.queue(); if (!S.batching) S.rerender(); return;
+          }
           last.set(k, s);
           if (c === 'meta') DB[id] = row.data;
           else if (c === 'projfees') { feeRow[id] = row.data; const pr = (DB.projects || []).find(r => String(r.id) === id); if (pr) pr.fee = row.data.fee; else { pendingFee[id] = row.data.fee; return; } }
@@ -222,7 +362,7 @@
             if (i > -1) DB[c][i] = row.data; else DB[c].push(row.data);
           }
         }
-        S.rerender();
+        if (!S.batching) S.rerender();
       },
       rerender() {
         const busyUI = () => document.getElementById('layer')?.innerHTML || document.activeElement?.matches?.('input,textarea,select');
@@ -231,7 +371,10 @@
       }
     };
     const denied = e => e && (e.code === '42501' || /row-level security|permission denied/i.test(e.message || ''));
-    addEventListener('online', () => S.flush());
+    addEventListener('online', () => { S.reconcile(); S.flush(); });
+    let hiddenAt = 0;
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 120000) S.reconcile(); });
+    sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && !HA._leaving) { keepUnsent(); S.set('signin', 'You were signed out.'); } });
     addEventListener('beforeunload', e => { if (S.status === 'saving' || S.status === 'offline') { keepUnsent(); e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.status !== 'saved') keepUnsent(); else if (document.visibilityState === 'visible' && S.status === 'offline') S.flush(); });
     sb.channel('records-sync').on('postgres_changes', { event: '*', schema: 'public', table: 'records' }, p => S.apply(p)).subscribe();
@@ -253,8 +396,18 @@
       if (!session) session = await loginScreen(sb);
       gate('<p class="gmsg">Loading your studio…</p>');
       const email = (session.user.email || '').toLowerCase();
-      const { data: member, error: mErr } = await sb.from('members').select('*').eq('email', email).maybeSingle();
-      if (mErr) throw mErr;
+      let member, server, fromCache = null;
+      try {
+        const { data, error: mErr } = await sb.from('members').select('*').eq('email', email).maybeSingle();
+        if (mErr) throw mErr;
+        member = data;
+        if (member && member.active !== false && member.role !== 'Site Inspector') server = await fetchRecords(sb);
+      } catch (e) {
+        // no connection: open with what this device saw last, if anything
+        fromCache = await readCache(email);
+        if (!fromCache || /jwt|expired|401/i.test(e.message || '')) throw e;
+        member = fromCache.member; server = fromCache.rows;
+      }
       if (!member || member.active === false) {
         gate(`<p class="gerr">You're signed in as ${esc(email)}, but this email isn't on the studio's team list yet. Ask Harsha or Adithya to add you.</p><button class="gbtn" id="gout">Sign out</button>`);
         document.getElementById('gout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
@@ -262,15 +415,20 @@
       }
       HA.member = member;
       if (member.role === 'Site Inspector') { location.replace('inspect.html'); return; }
-      const server = await fetchRecords(sb), rows = server.slice();
+      const rows = server.slice();
+      if (!fromCache) saveCache(member, server);
       const unsent = applyUnsent(rows, member.email);
       window.HA_PRELOAD = buildDB(rows, member);
       HA.live = makeSync(sb, member, server);
-      HA.signOut = async () => { await HA.live.flush(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
+      try { navigator.storage?.persist?.(); } catch (e) { }
+      HA.signOut = async () => { HA._leaving = true; await HA.live.flush(); try { await HA.SI?.idb?.del(CACHE(member.email)); } catch (e) { } await sb.auth.signOut(); location.hash = ''; location.reload(); };
+      HA.reSignIn = async () => { HA._leaving = true; try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { } location.reload(); };
       document.getElementById('gate')?.remove();
       await loadAll(APP);
       HA.nid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       HA.live.queue();   // pushes starter templates or the signed-in person's team record if they were added
+      if (fromCache) { HA.live.cachedAt = fromCache.at; HA.live.needRecon = true; HA.live.set('cached', 'No connection'); }
+      if (mergedOnOpen.length) setTimeout(() => HA.toast?.('Some changes made without a connection were combined with newer changes from someone else.'), 3400);
       if (unsent) setTimeout(() => HA.toast?.(`${unsent} change${unsent > 1 ? 's' : ''} made without a connection ${unsent > 1 ? 'were' : 'was'} kept and ${unsent > 1 ? 'are' : 'is'} being saved now.`), 800);
     } catch (e) {
       console.error(e);

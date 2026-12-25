@@ -44,7 +44,7 @@
     const pill = h.lvl >= 0 ? `<span class="pill ${['ok', 'w', 'r'][h.lvl]}">${h.s}</span>` : `<span class="pill">${s}</span>`;
     return `<a class="pc2 ${big ? 'big' : ''}" href="#p-${p.id}"><div class="im">${HA.sketch(p, 300)}</div><div class="sh"></div><div class="tp"><span class="eyebrow">${esc(p.cat)}</span>${pill}</div>
       <div class="bt"><span class="eyebrow">${esc(p.code)}${p.real ? ' · Published work' : ''}</span><h3>${esc(p.name)}</h3><div class="lo">${esc(HA.cname(p.client))}${p.site ? ' · ' + esc(p.site) : ''}</div>
-      <div class="ft"><span>${esc(p.stage)}</span><span>${s === 'Completed' ? HA.pd(p.end).getFullYear() : pr + '%'}</span></div><div class="pb"><i style="width:${pr}%"></i></div></div></a>`;
+      <div class="ft"><span>${esc(p.stage)}</span><span>${s === 'Completed' ? (p.end ? HA.pd(p.end).getFullYear() : 'Completed') : pr + '%'}</span></div><div class="pb"><i style="width:${pr}%"></i></div></div></a>`;
   };
 
   // ---------- dashboard ----------
@@ -85,7 +85,7 @@
       const ph = HA.photos ? HA.photos(fp.id) : [];
       feat = `<section class="s-feat"><div class="feat ${ph.length ? 'hasph' : ''}"><div class="fimg">${ph.length ? HA.img(ph[0].f, fp.name, 1) : HA.sketch(fp, 330)}</div><div class="fshade"></div><div class="ftop"><span class="eyebrow">${ph.length ? 'From the portfolio' : 'Featured project'}</span><div class="fnav"><button data-a="featnav" data-id="-1" aria-label="Previous project">‹</button><button data-a="featnav" data-id="1" aria-label="Next project">›</button></div></div>
       <div class="fbody"><span class="eyebrow">${esc(fp.cat)} · ${esc(fp.code)}</span><h3>${esc(fp.name)}</h3><div class="floc">${ph.length ? esc(fp.site) : esc(HA.cname(fp.client)) + (fp.site ? ' · ' + esc(fp.site) : '')}</div>
-      ${ph.length ? '' : `<div class="fprog"><i style="width:${pr}%"></i></div>`}<div class="fmeta">${ph.length ? `<div><span class="lbl-u">Completed</span><b>${HA.pd(fp.end).getFullYear()}</b></div><div><span class="lbl-u">Built area</span><b>${fp.bua ? fp.bua.toLocaleString('en-IN') + ' sq ft' : '—'}</b></div><div><span class="lbl-u">Photographs</span><b>${ph.length}</b></div>` : `<div><span class="lbl-u">Stage</span><b>${esc(fp.stage)}</b></div><div><span class="lbl-u">Health</span><b>${h.s} · ${pr}%</b></div><div><span class="lbl-u">Next milestone</span><b>${nm ? esc(nm.name) + ', ' + HA.fd(nm.due) : '—'}</b></div>`}</div>
+      ${ph.length ? '' : `<div class="fprog"><i style="width:${pr}%"></i></div>`}<div class="fmeta">${ph.length ? `<div><span class="lbl-u">Completed</span><b>${fp.end ? HA.pd(fp.end).getFullYear() : '—'}</b></div><div><span class="lbl-u">Built area</span><b>${fp.bua ? fp.bua.toLocaleString('en-IN') + ' sq ft' : '—'}</b></div><div><span class="lbl-u">Photographs</span><b>${ph.length}</b></div>` : `<div><span class="lbl-u">Stage</span><b>${esc(fp.stage)}</b></div><div><span class="lbl-u">Health</span><b>${h.s} · ${pr}%</b></div><div><span class="lbl-u">Next milestone</span><b>${nm ? esc(nm.name) + ', ' + HA.fd(nm.due) : '—'}</b></div>`}</div>
       <a class="fcta" href="#p-${fp.id}">Open case study</a><div class="fdots">${FP.map((x, k) => `<i class="${k === fi ? 'on' : ''}"></i>`).join('')}</div></div></div></section>`; }
 
     // projects

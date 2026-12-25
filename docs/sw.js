@@ -1,6 +1,6 @@
 // Studio OS app: opens fast and still opens with a weak connection. Network first, cached copy as fallback.
 // Data never comes from this cache: it always goes to Supabase (and live mode keeps unsaved changes and retries).
-const C = 'studio-os-v6';
+const C = 'studio-os-v7';
 const SHELL = ['index.html', 'config.js', 'live.js', 'data.js', 'site-data.js', 'data-extra.js', 'photos.js', 'core.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'ui.js', 'boot.js', 'theme.js', 'photo-ui.js', 'assistant.js', 'site.js', 'app.js', 'live-ui.js', 'importer.js', 'import-ui.js', 'pwa.js', 'app.css', 'refine.css',
   'styles.css', 'ui.css', 'theme.css', 'photo.css', 'assistant.css', 'live.css', 'site.css', 'app.webmanifest', 'icons/icon-192.png',
   'inspect.html', 'inspect.js', 'inspect.css', 'inspect.webmanifest'];

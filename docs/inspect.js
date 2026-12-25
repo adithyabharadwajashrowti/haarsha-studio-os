@@ -8,7 +8,7 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const load = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.body.appendChild(s); });
   const toast = t => { const el = $('itoast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2800); };
-  const stamp = () => { const d = new Date(); return SI.iso(d) + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const stamp = () => new Date(Date.now() + 19800000).toISOString().slice(0, 16);   // Indian time, whatever the phone's time zone
   const fdate = s => s ? new Date(s.slice(0, 10) + 'T00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
   const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   let SI, sb = null, me = null, D = { siinsp: [], sirooms: [], sitasks: [], sifind: [], sidraw: [], sievid: [], team: [] };
@@ -31,6 +31,16 @@
         if (error) throw error; rows.push(...data); if (data.length < 1000) break;
       }
       Object.keys(D).forEach(k => D[k] = []); rows.forEach(r => D[r.collection].push(r.data));
+      try { await SI.idb.put('icache:' + me.email, { at: Date.now(), me, rows }); } catch (e) { }   // so the app opens without a signal next time
+      S.cachedAt = null;
+    },
+    // no signal: the last download on this phone, with anything recorded since that is still waiting to upload
+    async loadCached(email) {
+      const c = await SI.idb.get('icache:' + email).catch(() => null); if (!c) return null;
+      Object.keys(D).forEach(k => D[k] = []); c.rows.forEach(r => D[r.collection] && D[r.collection].push(r.data));
+      const waiting = await SI.idb.outAll().catch(() => []);
+      waiting.filter(i => i.type === 'rec' && D[i.col]).sort((a, b) => a.k.localeCompare(b.k)).forEach(i => { const L = D[i.col], j = L.findIndex(x => x.id === i.id); if (j > -1) L[j] = i.data; else L.push(i.data); });
+      S.cachedAt = c.at; return c.me;
     },
     // saves one record. LIVE: through the outbox, so it survives a lost connection
     async save(col, rec) {
@@ -69,9 +79,10 @@
     }
   };
   HA._outbox = Out;   // for tests
+  try { navigator.storage?.persist?.(); } catch (e) { }
   Out.force = true;   // on each start, try anything that was held back once more
   setInterval(() => Out.kick(), 15000); addEventListener('online', () => { Out.kick(); netShow(); }); addEventListener('offline', netShow);
-  async function netShow() { const all = await SI.idb.outAll().catch(() => []), n = all.length, p = all.filter(i => i.parked).length, el = $('inet'); if (!el) return; el.textContent = !navigator.onLine ? `Offline${n ? ' · ' + n + ' waiting' : ''}` : p ? `${p} not uploaded · kept on this phone` : n ? `Uploading ${n}…` : LIVE ? 'Saved' : 'Demo'; el.className = 'inet ' + (!navigator.onLine ? 'off' : n ? 'up' : ''); }
+  async function netShow() { const all = await SI.idb.outAll().catch(() => []), n = all.length, p = all.filter(i => i.parked).length, el = $('inet'); if (!el) return; el.textContent = S.cachedAt ? `Offline copy from ${new Date(S.cachedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${n ? ' · ' + n + ' waiting' : ''}` : !navigator.onLine ? `Offline${n ? ' · ' + n + ' waiting' : ''}` : p ? `${p} not uploaded · kept on this phone` : n ? `Uploading ${n}…` : LIVE ? 'Saved' : 'Demo'; el.className = 'inet ' + (!navigator.onLine ? 'off' : n ? 'up' : ''); }
 
   // ---------- sign in (same Studio OS login) ----------
   const login = () => new Promise(resolve => {
@@ -184,7 +195,7 @@
         $('sh').disabled = true; v.classList.add('flash'); setTimeout(() => v.classList.remove('flash'), 150);
         const q = SI.verdict(c, [{ lum: s.lum, sharp: s.sharp, motion: s.motion }], 0);
         if (!q.ok) { c.rejected = (c.rejected || []).concat([{ at: stamp(), reasons: q.reasons }]); await Store.save('siinsp', S.insp); $('hint').textContent = q.reasons.join(' ') + ' Take it again.'; $('hint').className = 'ihint bad'; $('sh').disabled = false; return; }
-        await keep(c, 'photo', blob, [], 0, q);
+        if (!(await keep(c, 'photo', blob, [], 0, q))) { $('sh').disabled = false; return; }
         const n = c.ev.length; buzz(); $('tlbl').textContent = `${n} of ${need} photos`; $('sh').disabled = false;
         if (n >= need) { $('cdone').hidden = false; $('hint').textContent = 'Required photos captured. Take more if useful, or tap Done.'; $('hint').className = 'ihint ok'; }
       };
@@ -214,11 +225,19 @@
       ${q.ok ? '<p class="iok">Required evidence captured successfully.</p>' : `<ul class="iwarn">${q.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`}
       <div class="ifoot">${q.ok ? '<button class="ibtn" id="use">Use this and continue</button><button class="ibtn g" id="again">Record again</button>' : '<button class="ibtn" id="again">Record again</button><button class="ibtn g" id="skip">I can\'t get a better recording</button>'}</div></section>`;
     $('again').onclick = async () => { if (!q.ok) { c.rejected = (c.rejected || []).concat([{ at: stamp(), reasons: q.reasons }]); await Store.save('siinsp', S.insp); } camera(c); };
-    $('use') && ($('use').onclick = async () => { $('use').disabled = true; $('use').textContent = 'Saving…'; await keep(c, 'video', blob, frames, dur, q); toast('Saved'); step(); });
+    $('use') && ($('use').onclick = async () => { $('use').disabled = true; $('use').textContent = 'Saving…'; if (!(await keep(c, 'video', blob, frames, dur, q))) return checkpoint(c); toast('Saved'); step(); });
     $('skip') && ($('skip').onclick = () => { c.rejected = (c.rejected || []).concat([{ at: stamp(), reasons: q.reasons }]); skipReason(async r => { c.skipped = 'Could not record well enough: ' + r; await Store.save('siinsp', S.insp); step(); }); });
   };
   // stores the file(s), the evidence record and the checkpoint progress
-  const keep = async (c, kind, blob, frames, dur, q) => {
+  const keep = async (...a) => {
+    try { await keep1(...a); return true; }
+    catch (e) {
+      const full = e && (e.name === 'QuotaExceededError' || /quota|storage|space/i.test(e.message || ''));
+      toast(full ? 'This phone is out of storage space, so the recording was not kept. Free some space (or upload what is waiting), then record again.' : 'Could not keep the recording: ' + (e.message || e) + '. Please record again.');
+      return false;
+    }
+  };
+  const keep1 = async (c, kind, blob, frames, dur, q) => {
     const i = S.insp, id = uid('ev'), ext = (blob.type.split('/')[1] || 'bin').replace('quicktime', 'mov').replace('jpeg', 'jpg'), base = `${i.pid}/${i.id}/${id}`;
     const path = await Store.file(`${base}.${ext}`, blob), F = [];
     for (let k = 0; k < frames.length; k++) F.push({ path: await Store.file(`${base}-f${k}.jpg`, frames[k].blob), t: frames[k].t });
@@ -237,7 +256,7 @@
       const { frames, stats, dur } = c.kind === 'video' ? await framesFromFile(f, c) : await statsFromImage(f);
       if (c.kind === 'video') return review(c, f, frames, stats, dur);
       const q = SI.verdict(c, stats, 0); if (!q.ok) { toast(q.reasons.join(' ')); c.rejected = (c.rejected || []).concat([{ at: stamp(), reasons: q.reasons }]); return checkpoint(c); }
-      await keep(c, 'photo', f, [], 0, q); toast('Saved'); SI.cpDone(c) ? step() : checkpoint(c);
+      if (!(await keep(c, 'photo', f, [], 0, q))) return checkpoint(c); toast('Saved'); SI.cpDone(c) ? step() : checkpoint(c);
     };
   };
   const statsFromImage = f => new Promise(ok => { const im = new Image(); im.onload = () => { const cv = document.createElement('canvas'); cv.width = 160; cv.height = 90; const x = cv.getContext('2d'); x.drawImage(im, 0, 0, 160, 90); const s = SI.frameStats(x, 160, 90); ok({ frames: [], stats: [{ lum: s.lum, sharp: s.sharp, motion: 0 }], dur: 0 }); }; im.onerror = () => ok({ frames: [], stats: [], dur: 0 }); im.src = URL.createObjectURL(f); });
@@ -284,9 +303,10 @@
   };
   const submitted = async () => {
     const n = await Out.count();
-    app().innerHTML = `<section class="ipad"><h1>Inspection submitted</h1><p>${LIVE ? 'The studio has it. The AI compares your recordings with the drawings and the work plan, and an architect reviews every finding.' : 'Demo: open Studio OS on this device to see it under the project → Site Intelligence → Inspections.'}</p>${n ? `<p class="iwarn" id="upl">${n} item${n > 1 ? 's' : ''} still uploading. Keep this page open with signal until it says everything is uploaded.</p>` : '<p class="iok">Everything is uploaded.</p>'}<div class="ifoot"><button class="ibtn g" id="home">Back to my inspections</button></div></section>`;
+    const wait = LIVE && n;
+    app().innerHTML = `<section class="ipad"><h1 id="subh">${wait ? 'Saved on this phone' : 'Inspection submitted'}</h1><p id="subp">${wait ? 'It is sent to the studio as soon as there is signal. Nothing is lost if the app closes: open it again with signal and it carries on.' : LIVE ? 'The studio has it. The AI compares your recordings with the drawings and the work plan, and an architect reviews every finding.' : 'Demo: open Studio OS on this device to see it under the project → Site Intelligence → Inspections.'}</p>${n ? `<p class="iwarn" id="upl">${n} item${n > 1 ? 's' : ''} still uploading. Keep this page open with signal until it says everything is uploaded.</p>` : '<p class="iok">Everything is uploaded.</p>'}<div class="ifoot"><button class="ibtn g" id="home">Back to my inspections</button></div></section>`;
     $('home').onclick = () => { history.replaceState(null, '', '#'); list(); };
-    S.onOut = async () => { const m = await Out.count(), el = $('upl'); if (el) { if (m) el.textContent = `${m} still uploading…`; else el.outerHTML = '<p class="iok">Everything is uploaded.</p>'; } };
+    S.onOut = async () => { const m = await Out.count(), el = $('upl'); if (el) { if (m) el.textContent = `${m} still uploading…`; else { el.outerHTML = '<p class="iok">Everything is uploaded.</p>'; const h = $('subh'); if (h && h.textContent !== 'Inspection submitted') { h.textContent = 'Inspection submitted'; $('subp').textContent = 'The studio has it. The AI compares your recordings with the drawings and the work plan, and an architect reviews every finding.'; } } } };
   };
 
   // ---------- start ----------
@@ -298,7 +318,16 @@
         if (!window.supabase) await load('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js');
         sb = HA.sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true } });
         let { data: { session } } = await sb.auth.getSession(); if (!session) session = await login();
-        const { data: m } = await sb.from('members').select('*').eq('email', (session.user.email || '').toLowerCase()).maybeSingle();
+        const email = (session.user.email || '').toLowerCase();
+        let { data: m, error: mErr } = await sb.from('members').select('*').eq('email', email).maybeSingle();
+        if (mErr) {   // no signal (not "not on the team"): open with what this phone saw last
+          const cm = await Store.loadCached(email);
+          if (!cm) throw new Error('No signal, and this phone has not opened the inspector app before. Connect once to download your inspections.');
+          me = cm; netShow(); const h = location.hash.match(/i=([\w-]+)/); h ? openInsp(h[1]) : list();
+          addEventListener('online', async () => { try { await Store.load(); Out.kick(); netShow(); if (!S.insp) list(); } catch (e) { } }, { once: true });
+          addEventListener('hashchange', () => { const h2 = location.hash.match(/i=([\w-]+)/); if (h2 && h2[1] !== S.insp?.id) openInsp(h2[1]); });
+          return;
+        }
         if (!m || m.active === false) { app().innerHTML = `<section class="ipad"><h1>Not on the team list</h1><p>${esc(session.user.email)} isn't set up in Studio OS yet. Ask the studio to add you.</p><button class="ibtn g" id="o">Sign out</button></section>`; $('o').onclick = async () => { await sb.auth.signOut(); location.reload(); }; return; }
         me = m; app().innerHTML = '<section class="ipad"><p class="imuted">Loading your inspections…</p></section>';
         await Store.load(); Out.kick();
