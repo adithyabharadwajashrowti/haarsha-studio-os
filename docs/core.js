@@ -5,6 +5,7 @@
   HA.$ = $;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   HA.esc = esc;
+  HA.col = (c, d = '#7a6a55') => (typeof c === 'string' && /^(#[0-9a-f]{3,8}|var\(--[a-z0-9-]+\)|[a-z]{3,20})$/i.test(c.trim()) ? c.trim() : d);   // a colour from a record, or the default
 
   // ---------- store ----------
   let DB = null;
@@ -25,7 +26,7 @@
   // ---------- diagnostics: the last 50 problems, kept on this device only ----------
   // No record content, names, emails, phone numbers, tokens or file contents: just when, where and what kind of failure.
   const clean = m => String(m || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]').replace(/\+?\d[\d\s-]{7,}\d/g, '[number]').slice(0, 200);
-  HA.VERSION = 'v8 (2026-12-26, review)';
+  HA.VERSION = 'v9 (2026-12-28, security review)';
   HA.diag = (kind, msg) => { try { const L = JSON.parse(localStorage.getItem('ha-diag') || '[]'); L.push({ at: new Date().toISOString(), kind, msg: clean(msg), screen: location.hash.split('/')[0].slice(0, 30) }); localStorage.setItem('ha-diag', JSON.stringify(L.slice(-50))); } catch (e) { } };
   addEventListener('error', e => HA.diag('error', e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')));
   addEventListener('unhandledrejection', e => HA.diag('promise', e.reason?.message || e.reason));
@@ -45,6 +46,9 @@
   HA.fd = s => s ? pd(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—';
   HA.fdy = s => s ? pd(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
   HA.rel = s => { const d = HA.days(s); return d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d === -1 ? 'Yesterday' : d < 0 ? Math.abs(d) + ' days ago' : 'In ' + d + ' days'; };
+  // files that a browser would run as a page (HTML, SVG, XML, scripts) are stored as plain downloads
+  HA.safeType = (t, name) => (/x?html|svg|javascript|ecmascript|x-sh|(^|\/|\+)xml$/i.test(t || '') || /\.(x?html?|svgz?|xml|m?js|xsl)$/i.test(name || '') ? 'application/octet-stream' : (t || 'application/octet-stream'));
+  HA.num = v => (typeof v === 'number' && isFinite(v) ? v.toLocaleString('en-IN') : esc(v));   // a figure for display: numbers formatted, anything else escaped
   HA.inr = n => '₹' + Math.round(n || 0).toLocaleString('en-IN');
   HA.cr = n => { n = n || 0; const a = Math.abs(n); return a >= 1e7 ? '₹' + (n / 1e7).toFixed(2).replace(/\.?0+$/, '') + ' Cr' : a >= 1e5 ? '₹' + (n / 1e5).toFixed(1).replace(/\.0$/, '') + ' L' : HA.inr(n); };
 
@@ -52,7 +56,7 @@
   HA.person = id => DB.team.find(t => t.id === id);
   HA.pname = id => HA.person(id)?.name || 'Unassigned';
   HA.first = id => id ? (HA.person(id)?.name || '—').split(' ')[0] : '';
-  HA.av = id => { const p = HA.person(id); if (!p) return ''; const ini = p.name.split(' ').map(w => w[0]).slice(0, 2).join(''); return `<span class="av" style="background:${p.color}" title="${esc(p.name)}">${esc(ini)}</span>`; };
+  HA.av = id => { const p = HA.person(id); if (!p) return ''; const ini = p.name.split(' ').map(w => w[0]).slice(0, 2).join(''); return `<span class="av" style="background:${HA.col(p.color)}" title="${esc(p.name)}">${esc(ini)}</span>`; };
   HA.avs = ids => `<span class="avs">${(ids || []).map(HA.av).join('')}</span>`;
   HA.contact = id => DB.contacts.find(c => c.id === id);
   HA.cname = id => HA.contact(id)?.name || '—';
@@ -103,6 +107,7 @@
   HA.me = () => HA.person(DB.me) || DB.team[0];
   HA.can = m => (HA.PERM[HA.me().role] || ['overview', 'projects', 'calendar', 'tasks', 'documents', 'team']).includes(m);
   HA.isBoss = () => ['Principal Architect', 'Studio Administrator'].includes(HA.me().role);
+  HA.canTeam = p => !p || HA.isBoss() || HA.me().role === 'Senior Architect' || (p.team || []).includes(DB.me);   // same rule as the database
   HA.docVisible = d => d.access === 'Whole studio' || HA.isBoss() || (d.access === 'Project team' && (!d.pid || HA.proj(d.pid)?.team.includes(DB.me) || ['Senior Architect', 'Accounts Manager'].includes(HA.me().role)));
 
   // ---------- icons ----------
@@ -174,11 +179,11 @@
     const id = 'f_' + f.k, req = f.req ? ' required' : '', lab = esc(f.l) + (f.req ? ' *' : '');
     v = v ?? f.def ?? '';
     let inp;
-    if (f.t === 'select') inp = `<select id="${id}"${req}>${f.blank ? `<option value="">${esc(f.blank)}</option>` : ''}${opt(f.o, v)}</select>`;
-    else if (f.t === 'textarea') inp = `<textarea id="${id}"${req}>${esc(v)}</textarea>`;
-    else if (f.t === 'checks') return `<div class="full"><div style="font-size:14px;color:var(--mute);margin-bottom:6px">${lab}</div><div class="checks" id="${id}">${f.o.map(x => { const [val, l] = Array.isArray(x) ? x : [x, x]; return `<label><input type="checkbox" value="${esc(val)}"${(v || []).includes(val) ? ' checked' : ''}>${esc(l)}</label>`; }).join('')}</div></div>`;
-    else if (f.t === 'file') inp = `<input id="${id}" type="file"${f.multi ? ' multiple' : ''}>`;
-    else inp = `<input id="${id}" type="${f.t || 'text'}" value="${esc(v)}"${f.t === 'number' ? ' step="any" min="0"' : ''}${req}>`;
+    if (f.t === 'select') inp = `<select id="${esc(id)}"${req}>${f.blank ? `<option value="">${esc(f.blank)}</option>` : ''}${opt(f.o, v)}</select>`;
+    else if (f.t === 'textarea') inp = `<textarea id="${esc(id)}"${req}>${esc(v)}</textarea>`;
+    else if (f.t === 'checks') return `<div class="full"><div style="font-size:14px;color:var(--mute);margin-bottom:6px">${lab}</div><div class="checks" id="${esc(id)}">${f.o.map(x => { const [val, l] = Array.isArray(x) ? x : [x, x]; return `<label><input type="checkbox" value="${esc(val)}"${(v || []).includes(val) ? ' checked' : ''}>${esc(l)}</label>`; }).join('')}</div></div>`;
+    else if (f.t === 'file') inp = `<input id="${esc(id)}" type="file"${f.multi ? ' multiple' : ''}>`;
+    else inp = `<input id="${esc(id)}" type="${f.t || 'text'}" value="${esc(v)}"${f.t === 'number' ? ' step="any" min="0"' : ''}${req}>`;
     return `<label class="${f.full || f.t === 'textarea' ? 'full' : ''}">${lab}${inp}</label>`;
   };
   // marks one field as the problem: red outline, a message under it, focus, and the summary line at the bottom
@@ -244,7 +249,7 @@
   ], c, o => {
     if (c) Object.assign(c, o);
     else { const n = Object.assign({ id: HA.nid('c'), history: [{ d: HA.today(), t: 'Contact created', by: DB.me }], created: HA.today() }, o); DB.contacts.unshift(n); if (/Client|Owner|Developer/.test(n.cat)) HA.act('inquiry', 'New contact: ' + n.name, ''); after?.(n); }
-  }, { del: c ? () => { DB.contacts = DB.contacts.filter(x => x.id !== c.id); DB.leads = DB.leads.filter(l => l.cid !== c.id); } : null, wide: 1 });
+  }, { del: c && HA.isBoss() ? () => { DB.contacts = DB.contacts.filter(x => x.id !== c.id); DB.leads = DB.leads.filter(l => l.cid !== c.id); } : null, wide: 1 });
 
   HA.F.project = (p, preset) => HA.form(p ? 'Edit project' : 'Create project', [
     { k: 'name', l: 'Project name', req: 1 }, { k: 'cat', l: 'Category', t: 'select', o: HA.CATS },
@@ -256,7 +261,7 @@
     { k: 'principal', l: 'Principal architect', t: 'select', o: HA.oTeam(), def: HA.P0() }, { k: 'incomeCat', l: 'Fee category', t: 'select', o: HA.INCOME_CATS },
     { k: 'team', l: 'Design team', t: 'checks', o: HA.oTeam() }, { k: 'consultants', l: 'Consultants (comma separated)', full: 1 },
     { k: 'desc', l: 'Description', t: 'textarea' }
-  ].filter(f => f.k !== 'fee' || HA.can('finance')), p ? Object.assign({}, p, { consultants: p.consultants.join(', ') }) : Object.assign({}, preset), o => {
+  ].filter(f => (f.k !== 'fee' || HA.can('finance')) && (f.k !== 'team' || HA.canTeam(p))), p ? Object.assign({}, p, { consultants: p.consultants.join(', ') }) : Object.assign({}, preset), o => {
     o.consultants = o.consultants ? o.consultants.split(',').map(s => s.trim()).filter(Boolean) : [];
     if (p) { const was = p.stage; Object.assign(p, o); if (was !== p.stage) HA.act('stage', `${p.name} moved to ${p.stage}`, p.id); }
     else {
@@ -269,13 +274,13 @@
       preset?.lead && (HA_lead => { const l = DB.leads.find(x => x.id === preset.lead); if (l) l.pid = np.id; })();
       setTimeout(() => { location.hash = 'p-' + np.id; }, 0);
     }
-  }, { wide: 1, del: p ? () => { DB.projects = DB.projects.filter(x => x.id !== p.id); DB.tasks = DB.tasks.filter(t => t.pid !== p.id); DB.milestones = DB.milestones.filter(m => m.pid !== p.id); location.hash = 'projects'; } : null });
+  }, { wide: 1, del: p && HA.isBoss() ? () => { DB.projects = DB.projects.filter(x => x.id !== p.id); DB.tasks = DB.tasks.filter(t => t.pid !== p.id); DB.milestones = DB.milestones.filter(m => m.pid !== p.id); location.hash = 'projects'; } : null });
 
   HA.F.lead = (l) => HA.form(l ? 'Edit lead' : 'New lead', [
     { k: 'title', l: 'Lead title', req: 1 }, { k: 'cid', l: 'Contact', t: 'select', o: HA.oClients(), blank: 'Choose contact', req: 1 },
     { k: 'stage', l: 'Stage', t: 'select', o: HA.LEAD_STAGES, def: 'New Inquiry' }, { k: 'owner', l: 'Assigned to', t: 'select', o: HA.oTeam(), def: DB.me },
     { k: 'value', l: 'Expected fee (₹)', t: 'number' }
-  ], l, o => { if (l) Object.assign(l, o); else { DB.leads.unshift(Object.assign({ id: HA.nid('l'), created: HA.today(), notes: [] }, o)); HA.act('inquiry', 'New lead: ' + o.title, ''); } }, { del: l ? () => { DB.leads = DB.leads.filter(x => x.id !== l.id); } : null });
+  ], l, o => { if (l) Object.assign(l, o); else { DB.leads.unshift(Object.assign({ id: HA.nid('l'), created: HA.today(), notes: [] }, o)); HA.act('inquiry', 'New lead: ' + o.title, ''); } }, { del: l && HA.isBoss() ? () => { DB.leads = DB.leads.filter(x => x.id !== l.id); } : null });
 
   HA.F.appt = (a, preset) => HA.form(a ? 'Edit appointment' : 'Schedule meeting', [
     { k: 'title', l: 'Title', req: 1 }, { k: 'type', l: 'Type', t: 'select', o: HA.APPT_TYPES },
@@ -357,7 +362,7 @@
           const blob = await HA.SI.idb.get('doc:' + it.path);
           const done = () => { F.setq(F.q().filter(i => i.path !== it.path)); HA.SI.idb.del('doc:' + it.path); changed = true; };
           if (!blob) { F.setq(F.q().map(i => i.path === it.path ? Object.assign(i, { err: 'The file is no longer on this device. Upload it again.' }) : i)); changed = true; continue; }
-          const { error } = await HA.sb.storage.from('studio-docs').upload(it.path, blob, { contentType: it.type, upsert: false });
+          const { error } = await HA.sb.storage.from('studio-docs').upload(it.path, blob, { contentType: HA.safeType(it.type, it.path), upsert: false });
           if (!error || /exists|duplicate/i.test(error.message || '')) { done(); continue; }
           const msg = error.message || String(error), net = /fetch|network|timeout|load failed/i.test(msg);
           if (net) break;                                   // try again later, keep the order
@@ -418,12 +423,12 @@
   HA.shell = () => {
     const cur = (location.hash.slice(1) || 'overview').replace(/^p-.*/, 'projects');
     const acN = HA.actionItems ? HA.actionItems().length : 0, acC = HA.actionItems ? HA.actionItems().filter(i => i.pri === 0).length : 0;
-    $('nav').innerHTML = HA.MODS.filter(m => HA.can(m[0])).map(m => `<a href="#${m[0]}" class="${cur === m[0] ? 'on' : ''} ${m[0] === 'actions' ? 'acnav' : ''}" title="${m[1]}">${HA.icon(m[2])}<span class="lbl">${m[1]}</span>${m[0] === 'actions' && acN ? `<span class="nb ${acC ? 'crit' : ''}">${acN}</span>` : ''}</a>${m[0] === 'actions' ? '<div class="navsep"></div>' : ''}`).join('');
+    $('nav').innerHTML = HA.MODS.filter(m => HA.can(m[0])).map(m => `<a href="#${esc(m[0])}" class="${cur === m[0] ? 'on' : ''} ${m[0] === 'actions' ? 'acnav' : ''}" title="${esc(m[1])}">${HA.icon(m[2])}<span class="lbl">${m[1]}</span>${m[0] === 'actions' && acN ? `<span class="nb ${acC ? 'crit' : ''}">${acN}</span>` : ''}</a>${m[0] === 'actions' ? '<div class="navsep"></div>' : ''}`).join('');
     const ab = $('acbtn'); if (ab) { ab.hidden = !HA.can('actions'); ab.innerHTML = `${HA.icon('bolt')}<span class="lbl">Action Centre</span><span class="nb ${acC ? 'crit' : ''}">${acN}</span>`; }
     const me = HA.me(); $('pbtn').innerHTML = me.name.split(' ').map(w => w[0]).slice(0, 2).join(''); $('pbtn').style.background = me.color;
     const n = HA.notifs().filter(x => !DB.read.includes(x.k)).length; $('nbadge').hidden = !n; $('nbadge').textContent = n;
     const qc = HA.QUICK.filter(q => !q[2] || HA.can(q[2]));
-    $('qcmenu').innerHTML = qc.map(q => `<button data-q="${q[0]}">${HA.icon('plus')}${q[1]}</button>`).join('');
+    $('qcmenu').innerHTML = qc.map(q => `<button data-q="${esc(q[0])}">${HA.icon('plus')}${q[1]}</button>`).join('');
   };
   HA.QUICK = [['approvals', 'Review pending approvals', 'actions'], ['task', 'Assign a task'], ['appt', 'Schedule a meeting'], ['visit', 'Record a site visit'], ['client', 'Add a client'], ['project', 'Create a project'], ['invoice', 'Create an invoice', 'finance'], ['doc', 'Upload a document'], ['lead', 'Log a new inquiry'], ['expense', 'Add an expense', 'finance']];
   HA.quick = k => ({ approvals: () => { HA.ui.act = { cat: 'Approvals' }; location.hash = 'actions'; if (location.hash === '#actions') HA.render(); }, visit: () => HA.F.visit(null, '', 1), client: () => HA.F.client(), project: () => HA.F.project(), lead: () => HA.F.lead(), appt: () => HA.F.appt(), task: () => HA.F.task(), expense: () => HA.F.expense(), invoice: () => HA.F.invoice(), doc: () => HA.F.doc() })[k]?.();

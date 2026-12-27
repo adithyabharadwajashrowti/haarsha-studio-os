@@ -13,7 +13,7 @@
     const n = HA.actionItems ? HA.actionItems().length : 0, crit = HA.actionItems ? HA.actionItems().filter(i => i.pri === 0).length : 0;
     bar.innerHTML = TABS.filter(t => t[0] === 'new' || t[0] === 'more' || HA.can(t[0])).map(([k, l, i]) => k === 'new'
       ? `<button class="tbnew" data-tb="new" aria-label="Create something new">${HA.icon(i)}</button>`
-      : `<${k === 'more' ? 'button' : 'a href="#' + k + '"'} data-tb="${k}" class="${cur === k || (k === 'more' && !['overview', 'actions', 'projects'].includes(cur)) ? 'on' : ''}"${cur === k ? ' aria-current="page"' : ''}>${HA.icon(i)}<span>${l}</span>${k === 'actions' && n ? `<b class="${crit ? 'crit' : ''}">${n > 99 ? '99+' : n}</b>` : ''}</${k === 'more' ? 'button' : 'a'}>`).join('');
+      : `<${k === 'more' ? 'button' : 'a href="#' + k + '"'} data-tb="${esc(k)}" class="${cur === k || (k === 'more' && !['overview', 'actions', 'projects'].includes(cur)) ? 'on' : ''}"${cur === k ? ' aria-current="page"' : ''}>${HA.icon(i)}<span>${l}</span>${k === 'actions' && n ? `<b class="${crit ? 'crit' : ''}">${n > 99 ? '99+' : n}</b>` : ''}</${k === 'more' ? 'button' : 'a'}>`).join('');
   };
   const baseShell = HA.shell;
   HA.shell = () => { baseShell(); paint(); };
@@ -21,7 +21,7 @@
   // "New" as a bottom sheet with the same quick actions as the desktop menu
   const sheet = () => {
     const Q = HA.QUICK.filter(q => !q[2] || HA.can(q[2]));
-    HA.openPanel(`<h2>Create</h2><div class="qsheet">${Q.map(q => `<button data-q="${q[0]}">${HA.icon(q[0] === 'approvals' ? 'bolt' : 'plus')}<span>${esc(q[1])}</span></button>`).join('')}${HA.can('projects') ? `<a href="inspect.html">${HA.icon('cal')}<span>Start a site inspection</span></a>` : ''}</div>`, { sheet: 1 });
+    HA.openPanel(`<h2>Create</h2><div class="qsheet">${Q.map(q => `<button data-q="${esc(q[0])}">${HA.icon(q[0] === 'approvals' ? 'bolt' : 'plus')}<span>${esc(q[1])}</span></button>`).join('')}${HA.can('projects') ? `<a href="inspect.html">${HA.icon('cal')}<span>Start a site inspection</span></a>` : ''}</div>`, { sheet: 1 });
     document.querySelector('#layer .mo')?.classList.add('sheet');
   };
   bar.addEventListener('click', e => {

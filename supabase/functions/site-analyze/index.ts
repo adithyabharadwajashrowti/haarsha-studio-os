@@ -15,7 +15,7 @@
 //   * every finding must point at evidence that exists in this inspection
 //   * dependency order is checked in code, not left to the model
 
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.119.2";   // pinned, same version as the app
 
 const env = (k: string, d = "") => Deno.env.get(k) ?? d;
 const URL_ = env("SUPABASE_URL"), SERVICE = env("SUPABASE_SERVICE_ROLE_KEY"), ANON = env("SUPABASE_ANON_KEY");
@@ -25,11 +25,20 @@ const BUCKET = "site-evidence";
 const PM = ["Principal Architect", "Studio Administrator", "Senior Architect", "Project Architect"];
 const STATUSES = ["Appears complete", "Partially complete", "Incomplete", "Not observed", "Requires human verification", "Potential defect"];
 const CONCEALED = ["Electrical", "Plumbing", "HVAC", "Waterproofing"];
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+// Only the studio's own app may call this from a browser (ALLOWED_ORIGINS: comma-separated, optional).
+const ORIGINS = env("ALLOWED_ORIGINS", "https://adithyabharadwajashrowti.github.io").split(",").map((o) => o.trim()).filter(Boolean);
+const corsFor = (req: Request): Record<string, string> => {
+  const o = req.headers.get("Origin") ?? "";
+  const h: Record<string, string> = { "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS", "Vary": "Origin" };
+  if (ORIGINS.includes(o)) h["Access-Control-Allow-Origin"] = o;
+  return h;
+};
+const SAFE_ID = /^[A-Za-z0-9_.:=+\/@-]{1,200}$/;
+const MAX_JOBS_PER_HOUR = Number(env("SITE_AI_MAX_JOBS_PER_HOUR", "20"));
 
 type Rec = Record<string, any>;
 const ist = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 16);
-const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
+const json = (b: unknown, s = 200, h: Record<string, string> = {}) => new Response(JSON.stringify(b), { status: s, headers: { ...h, "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" } });
 
 async function rec(collection: string, id: string): Promise<Rec | null> {
   const { data } = await sb.from("records").select("data").eq("collection", collection).eq("id", id).maybeSingle();
@@ -249,30 +258,39 @@ async function analyseDocument(id: string, job: number) {
 
 // ---------- HTTP ----------
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
-  if (req.method !== "POST") return json({ error: "POST only" }, 405);
+  const H = corsFor(req), J = (b: unknown, st = 200) => json(b, st, H);
+  if (req.method === "OPTIONS") return new Response("ok", { headers: H });
+  if (req.method !== "POST") return J({ error: "POST only" }, 405);
   try {
     // who is asking: a signed-in Studio OS member
     const auth = req.headers.get("Authorization") ?? "";
     const user = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
     const { data: u } = await user.auth.getUser();
     const email = (u?.user?.email ?? "").toLowerCase();
-    if (!email) return json({ error: "Sign in to Studio OS first." }, 401);
-    if (!u?.user?.email_confirmed_at) return json({ error: "Confirm your email address first." }, 403);
+    if (!email) return J({ error: "Sign in to Studio OS first." }, 401);
+    if (!u?.user?.email_confirmed_at) return J({ error: "Confirm your email address first." }, 403);
     const { data: m } = await sb.from("members").select("*").eq("email", email).eq("active", true).maybeSingle();
-    if (!m) return json({ error: "Not on the studio team list." }, 403);
-    const { kind, id } = await req.json();
-    if (!["inspection", "drawing", "document"].includes(kind) || !id) return json({ error: "Send { kind, id }." }, 400);
+    if (!m) return J({ error: "Not on the studio team list." }, 403);
+    if (Number(req.headers.get("Content-Length") ?? "0") > 2048) return J({ error: "Request too large." }, 413);
+    const body = await req.json().catch(() => null);
+    const kind = body?.kind, id = body?.id;
+    if (!["inspection", "drawing", "document"].includes(kind) || typeof id !== "string" || !SAFE_ID.test(id)) return J({ error: "Send { kind, id }." }, 400);
     let pid = "";
     if (kind === "inspection") {
-      const i = await rec("siinsp", id); if (!i) return json({ error: "Inspection not found" }, 404);
-      if (!PM.includes(m.role) && i.inspector !== m.team_id) return json({ error: "Only the inspector or a project architect can run this." }, 403);
-      if (!["Submitted", "Analysed", "Reviewed", "Analysing"].includes(i.status)) return json({ error: "The inspection has not been submitted yet." }, 409);
+      const i = await rec("siinsp", id); if (!i) return J({ error: "Inspection not found" }, 404);
+      if (!PM.includes(m.role) && i.inspector !== m.team_id) return J({ error: "Only the inspector or a project architect can run this." }, 403);
+      if (!["Submitted", "Analysed", "Reviewed", "Analysing"].includes(i.status)) return J({ error: "The inspection has not been submitted yet." }, 409);
       pid = i.pid;
     } else {
-      if (!PM.includes(m.role)) return json({ error: "Only a project architect or the principal can run this." }, 403);
-      const r = await rec(kind === "drawing" ? "sidraw" : "sievid", id); if (!r) return json({ error: "Not found" }, 404); pid = r.pid;
+      if (!PM.includes(m.role)) return J({ error: "Only a project architect or the principal can run this." }, 403);
+      const r = await rec(kind === "drawing" ? "sidraw" : "sievid", id); if (!r) return J({ error: "Not found" }, 404); pid = r.pid;
     }
+    // abuse limits: one analysis at a time per item, and a cap per person per hour (each run calls a paid AI service)
+    const since = new Date(Date.now() - 3600e3).toISOString();
+    const { count: running } = await sb.from("si_jobs").select("id", { count: "exact", head: true }).eq("ref", id).eq("status", "running").gte("created_at", new Date(Date.now() - 600e3).toISOString());
+    if ((running ?? 0) > 0) return J({ error: "This is already being analysed. Wait for it to finish." }, 409);
+    const { count: mine } = await sb.from("si_jobs").select("id", { count: "exact", head: true }).eq("by_email", email).gte("created_at", since);
+    if ((mine ?? 0) >= MAX_JOBS_PER_HOUR) return J({ error: "Too many analyses in the last hour. Try again later." }, 429);
     const { data: jobRow, error } = await sb.from("si_jobs").insert({ kind, ref: id, pid, status: "running", by_email: email }).select("id").single();
     if (error) throw new Error(error.message);
     const job = jobRow.id;
@@ -283,7 +301,7 @@ Deno.serve(async (req) => {
         else await analyseDocument(id, job);
         await sb.from("si_jobs").update({ status: "done", finished_at: new Date().toISOString() }).eq("id", job);
       } catch (e) {
-        const msg = (e as Error).message ?? String(e);
+        const msg = String((e as Error).message ?? e).slice(0, 300);
         console.error(kind, id, msg);
         await sb.from("si_jobs").update({ status: "failed", error: msg, finished_at: new Date().toISOString() }).eq("id", job);
         if (kind === "inspection") { const i = await rec("siinsp", id); if (i) await save("siinsp", { ...i, status: i.status === "Analysing" ? "Submitted" : i.status, aiError: msg }); }
@@ -293,8 +311,9 @@ Deno.serve(async (req) => {
     // answer straight away; the analysis keeps running in the background
     // @ts-ignore EdgeRuntime exists on Supabase
     if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(work); else await work;
-    return json({ job });
+    return J({ job });
   } catch (e) {
-    return json({ error: (e as Error).message ?? String(e) }, 500);
+    console.error("site-analyze", e);                                  // details stay in the function logs
+    return J({ error: "The analysis could not be started. Try again later." }, 500);
   }
 });

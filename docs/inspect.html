@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://ryfivuxwpicyznyfgjka.supabase.co; media-src 'self' blob: https://ryfivuxwpicyznyfgjka.supabase.co; connect-src 'self' https://ryfivuxwpicyznyfgjka.supabase.co wss://ryfivuxwpicyznyfgjka.supabase.co; frame-src 'self' blob: https://ryfivuxwpicyznyfgjka.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1c1b18">
 <title>Studio OS Inspector</title>
@@ -18,6 +20,7 @@
 <header class="ibar"><span class="imark">HAARSHA</span><span class="isub">Site inspection</span><span id="inet" class="inet" role="status"></span></header>
 <main id="app" tabindex="-1"><p class="imuted" style="padding:24px">Loading…</p></main>
 <div id="itoast" role="status" aria-live="polite"></div>
+<script src="safe-dom.js"></script>
 <script src="config.js"></script>
 <script src="inspect.js"></script>
 </body>

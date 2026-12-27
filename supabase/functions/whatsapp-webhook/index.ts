@@ -11,7 +11,7 @@
 // "groups" record (Project -> WhatsApp tab -> Link group). Messages from unmapped groups are kept in
 // wa_inbox with error "unmapped group" so nothing is lost.
 
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 
 const env = (k: string, d = "") => Deno.env.get(k) ?? d;
 const sb = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -196,7 +196,7 @@ async function handleMessage(msg: Rec, value: Rec) {
 Deno.serve(async (req) => {
   const url = new URL(req.url);
   if (req.method === "GET") {
-    if (url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === env("WA_VERIFY_TOKEN"))
+    if (url.searchParams.get("hub.mode") === "subscribe" && env("WA_VERIFY_TOKEN") !== "" && url.searchParams.get("hub.verify_token") === env("WA_VERIFY_TOKEN"))
       return new Response(url.searchParams.get("hub.challenge") ?? "", { status: 200 });
     return new Response("forbidden", { status: 403 });
   }

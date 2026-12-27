@@ -100,7 +100,7 @@
     const open = mine.filter(i => !['Submitted', 'Analysing', 'Analysed', 'Reviewed'].includes(i.status)).sort((a, b) => a.date.localeCompare(b.date));
     const done = mine.filter(i => !open.includes(i)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
     app().innerHTML = `<section class="ipad"><h1>Your inspections</h1>${!LIVE ? '<p class="idemo">Demo: this uses the demo workspace in this browser. Recordings stay on this device.</p>' : ''}
-      ${open.length ? open.map(i => `<button class="icard" data-go="${i.id}"><b>${esc(i.projName)}</b><span>${fdate(i.date)} · ${(i.rooms || []).length} rooms · ${(i.checkpoints || []).length} checkpoints</span><span class="ist ${i.status === 'In progress' ? 'w' : ''}">${esc(i.status)}${!LIVE && i.inspector ? ' · ' + esc(person(i.inspector)?.name || '') : ''}</span></button>`).join('') : '<p class="imuted">No inspections assigned to you right now.</p>'}
+      ${open.length ? open.map(i => `<button class="icard" data-go="${esc(i.id)}"><b>${esc(i.projName)}</b><span>${fdate(i.date)} · ${(i.rooms || []).length} rooms · ${(i.checkpoints || []).length} checkpoints</span><span class="ist ${i.status === 'In progress' ? 'w' : ''}">${esc(i.status)}${!LIVE && i.inspector ? ' · ' + esc(person(i.inspector)?.name || '') : ''}</span></button>`).join('') : '<p class="imuted">No inspections assigned to you right now.</p>'}
       ${done.length ? `<h2>Recently submitted</h2>${done.map(i => `<div class="icard dim"><b>${esc(i.projName)}</b><span>${fdate(i.date)} · ${SI.completeness(i)}% evidence · ${esc(i.status)}</span></div>`).join('')}` : ''}
       ${LIVE ? '<button class="ilink" id="iout">Sign out</button>' : ''}</section>`;
     app().querySelectorAll('[data-go]').forEach(b => b.onclick = () => openInsp(b.dataset.go));
@@ -148,7 +148,7 @@
   const checkpoint = c => {
     const C = CPs(), k = C.indexOf(c), T = (c.tasks || []).map(task).filter(Boolean);
     app().innerHTML = `<section class="ipad"><button class="iback" id="bk">← Overview</button>${progress()}<p class="ieye">Checkpoint ${k + 1} of ${C.length}${c.room ? ' · ' + esc(room(c.room)?.name || '') : ''}</p><h1>${esc(c.title)}</h1><p class="iinstr">${esc(c.instr)}</p>
-      ${(c.ev || []).length && c.kind === 'photo' ? `<div class="ishots">${c.ev.map((id, n) => `<span><img data-ev="${id}" alt="Photo ${n + 1}"><button data-rm="${id}" aria-label="Remove photo ${n + 1}">×</button></span>`).join('')}</div>` : ''}
+      ${(c.ev || []).length && c.kind === 'photo' ? `<div class="ishots">${c.ev.map((id, n) => `<span><img data-ev="${esc(id)}" alt="Photo ${esc(n + 1)}"><button data-rm="${esc(id)}" aria-label="Remove photo ${esc(n + 1)}">×</button></span>`).join('')}</div>` : ''}
       <dl class="ifacts"><div><dt>Record</dt><dd>${c.kind === 'video' ? `A video of ${c.minS}–${c.maxS} seconds` : `${c.photos || 1} photo${(c.photos || 1) > 1 ? 's' : ''}`}</dd></div><div><dt>How</dt><dd>${esc(GUIDE[c.guide] || 'Hold steady')}</dd></div>${(c.ev || []).length ? `<div><dt>Captured</dt><dd>${c.ev.length}${c.kind === 'photo' ? ' of ' + (c.photos || 1) : ''}</dd></div>` : ''}</dl>
       ${T.length ? `<details class="iwhy"><summary>What the studio is checking</summary><ul>${T.map(t => `<li>${esc(t.name)}${t.criteria ? `: <span>${esc(t.criteria)}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
       ${(c.rejected || []).length ? `<p class="iwarn">Last attempt was not accepted: ${esc(c.rejected[c.rejected.length - 1].reasons.join(' '))}</p>` : ''}
@@ -177,7 +177,7 @@
       <div class="itop"><b>${esc(c.title)}</b><span>${esc(GUIDE[c.guide] || '')}</span></div><div class="irec" id="rec" hidden aria-live="polite"><i></i><span id="recs">0:00</span></div>
       <div class="ihint" id="hint" aria-live="polite">Point the camera at the area</div>
       <div class="ibot">${isVid ? `<div class="itime"><i id="tbar"></i><span class="tmin" style="left:${c.minS / c.maxS * 100}%"></span></div><span id="tlbl">0 s · aim for ${c.minS}–${c.maxS} s</span>` : `<span id="tlbl">${have} of ${need} photos</span>`}
-      <div class="irow"><button class="ibtn g s" id="cx">Cancel</button><button class="ishut ${isVid ? 'rec' : ''}" id="sh" aria-label="${isVid ? 'Start recording' : 'Take photo'}"></button><button class="ibtn g s" id="cdone" ${c.kind === 'photo' && have >= need ? '' : 'hidden'}>Done</button></div><span class="ishl" id="shl">${isVid ? 'Tap to start recording' : 'Tap to take a photo'}</span></div></section>`;
+      <div class="irow"><button class="ibtn g s" id="cx">Cancel</button><button class="ishut ${isVid ? 'rec' : ''}" id="sh" aria-label="${esc(isVid ? 'Start recording' : 'Take photo')}"></button><button class="ibtn g s" id="cdone" ${c.kind === 'photo' && have >= need ? '' : 'hidden'}>Done</button></div><span class="ishl" id="shl">${isVid ? 'Tap to start recording' : 'Tap to take a photo'}</span></div></section>`;
     const v = $('cv'); v.srcObject = stream; await v.play().catch(() => { });
     const sm = document.createElement('canvas'); sm.width = 160; sm.height = 90; const sx = sm.getContext('2d', { willReadFrequently: true });
     let prev = null, last = null; const stats = [];
@@ -220,7 +220,7 @@
   const review = (c, blob, frames, stats, dur) => {
     const q = SI.verdict(c, stats, dur), urls = frames.map(f => URL.createObjectURL(f.blob));
     app().innerHTML = `<section class="ipad"><p class="ieye">${esc(c.title)}</p><h1>${q.ok ? 'Recording accepted' : 'Please record again'}</h1>
-      <div class="ifr">${urls.slice(0, 6).map((u, k) => `<img src="${u}" alt="Frame at ${frames[k].t} s">`).join('')}</div>
+      <div class="ifr">${urls.slice(0, 6).map((u, k) => `<img src="${esc(u)}" alt="Frame at ${esc(frames[k].t)} s">`).join('')}</div>
       <p class="imuted">${Math.round(dur)} seconds · light ${q.lum} · sharpness ${q.sharp}</p>
       ${q.ok ? '<p class="iok">Required evidence captured successfully.</p>' : `<ul class="iwarn">${q.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`}
       <div class="ifoot">${q.ok ? '<button class="ibtn" id="use">Use this and continue</button><button class="ibtn g" id="again">Record again</button>' : '<button class="ibtn" id="again">Record again</button><button class="ibtn g" id="skip">I can\'t get a better recording</button>'}</div></section>`;
@@ -282,7 +282,7 @@
     const pend = await Out.count();
     app().innerHTML = `<section class="ipad"><button class="iback" id="bk">← Overview</button><p class="ieye">${esc(i.projName)}</p><h1>Check before you submit</h1>
       <div class="imeter"><i style="width:${SI.completeness(i)}%"></i></div><p class="iprog"><b>${SI.completeness(i)}%</b> evidence complete · ${done.length} of ${C.length} checkpoints</p>
-      ${miss.length ? `<h2>Still missing</h2><ul class="ilist">${miss.map(c => `<li><button class="ilink" data-cp="${C.indexOf(c)}">${esc(c.title)}</button><span>${c.kind === 'photo' ? `${(c.ev || []).length} of ${c.photos} photos` : 'No accepted video yet'}</span></li>`).join('')}</ul>` : ''}
+      ${miss.length ? `<h2>Still missing</h2><ul class="ilist">${miss.map(c => `<li><button class="ilink" data-cp="${esc(C.indexOf(c))}">${esc(c.title)}</button><span>${c.kind === 'photo' ? `${(c.ev || []).length} of ${c.photos} photos` : 'No accepted video yet'}</span></li>`).join('')}</ul>` : ''}
       ${sk.length ? `<h2>Could not capture</h2><ul class="ilist">${sk.map(c => `<li>${esc(c.title)}<span>${esc(c.skipped)}</span></li>`).join('')}</ul>` : ''}
       ${rej ? `<p class="imuted">${rej} recording${rej > 1 ? 's were' : ' was'} rejected for quality and retaken.</p>` : ''}
       <h2>Captured</h2><ul class="ilist">${done.map(c => `<li>✓ ${esc(c.title)}<span>${(c.ev || []).length} item${(c.ev || []).length > 1 ? 's' : ''}</span></li>`).join('') || '<li>Nothing yet</li>'}</ul>
@@ -315,7 +315,7 @@
       if (!LIVE) await load('data.js'); await load('site-data.js'); SI = HA.SI;
       if (!LIVE) { await load('data-extra.js'); await Store.load(); me = { role: 'Principal Architect' }; }
       else {
-        if (!window.supabase) await load('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js');
+        if (!window.supabase) await load('vendor/supabase-2.119.2.js');   // pinned copy served from this site
         sb = HA.sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true } });
         let { data: { session } } = await sb.auth.getSession(); if (!session) session = await login();
         const email = (session.user.email || '').toLowerCase();
@@ -336,7 +336,7 @@
       if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => { });
       const m = location.hash.match(/i=([\w-]+)/); m ? openInsp(m[1]) : list();
       addEventListener('hashchange', () => { const h = location.hash.match(/i=([\w-]+)/); if (h && h[1] !== S.insp?.id) openInsp(h[1]); });
-    } catch (e) { console.error(e); app().innerHTML = `<section class="ipad"><h1>Couldn't load</h1><p>${esc(e.message || e)}</p><p class="imuted">Check the signal and try again. Anything already recorded is kept on this phone.</p><button class="ibtn" onclick="location.reload()">Try again</button></section>`; }
+    } catch (e) { console.error(e); app().innerHTML = `<section class="ipad"><h1>Couldn't load</h1><p>${esc(e.message || e)}</p><p class="imuted">Check the signal and try again. Anything already recorded is kept on this phone.</p><button class="ibtn" data-reload>Try again</button></section>`; }
   }
   start();
 })();

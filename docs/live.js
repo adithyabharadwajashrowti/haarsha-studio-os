@@ -10,9 +10,18 @@
 
   const BASE = ['data.js', 'site-data.js', 'data-extra.js', 'photos.js'];
   const APP = ['core.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'importer.js', 'import-ui.js', 'ui.js', 'boot.js', 'theme.js', 'photo-ui.js', 'assistant.js', 'site.js', 'app.js', 'live-ui.js'];
-  const SB_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
+  const SB_CDN = 'vendor/supabase-2.119.2.js';   // pinned and served from this site (checked against the npm registry's sha512), not a floating CDN version
   const META = ['resolved', 'assigned', 'settings'];   // non-array values shared by the studio
   const LOCAL = ['read'];                              // per-person values kept in this browser
+  // a record the app does not know (made-up collection, reserved name, unsafe id) is left out instead of crashing every device
+  const SAFE_ID = /^[A-Za-z0-9_.:=+\/@-]{1,200}$/;
+  let KNOWN = null;
+  const known = (c, id) => {
+    if (!KNOWN) { const sk = HA.seed(); KNOWN = new Set(Object.keys(sk).filter(k => Array.isArray(sk[k]) && !LOCAL.includes(k)).concat(HA.EXTRA_COLS || [], ['meta', 'projfees'])); }
+    if (!KNOWN.has(c) || !SAFE_ID.test(String(id))) return false;
+    return c !== 'meta' || META.includes(String(id));
+  };
+  HA._known = known;   // for tests
   // project fees are stored apart from projects ("projfees"), so people without finance access never receive them
   const FIN = ['Principal Architect', 'Studio Administrator', 'Accounts Manager'];
   const finOK = () => FIN.includes(HA.member?.role);
@@ -36,7 +45,7 @@
     return g;
   }
   function message(text, isErr) {
-    gate(`<p class="${isErr ? 'gerr' : 'gmsg'}">${esc(text)}</p><button class="gbtn" onclick="location.reload()">Try again</button>`);
+    gate(`<p class="${isErr ? 'gerr' : 'gmsg'}">${esc(text)}</p><button class="gbtn" data-reload>Try again</button>`);
   }
   function loginScreen(sb) {
     return new Promise(resolve => {
@@ -110,6 +119,7 @@
     DB.resolved = {}; DB.assigned = {}; DB.settings = sk.settings;
     const fees = {};
     rows.forEach(r => {
+      if (!known(r.collection, r.id)) { HA.diag?.('ignored a record the app does not know', r.collection); return; }
       if (r.collection === 'meta') DB[r.id] = r.data;
       else if (r.collection === 'projfees') { fees[r.id] = r.data.fee; feeRow[r.id] = r.data; }
       else (DB[r.collection] = DB[r.collection] || []).push(r.collection === 'projects' ? { ...r.data } : r.data);   // a copy: the fee is added below, the server's version stays as it is
@@ -201,7 +211,7 @@
   function saveCache(member, rows) { clearTimeout(cacheT); cacheT = setTimeout(() => { try { HA.SI?.idb?.put(CACHE(member.email), { at: Date.now(), member, rows }); } catch (e) { } }, 300); }
   async function readCache(email) { try { return await HA.SI?.idb?.get(CACHE(email)); } catch (e) { return null; } }
   function makeSync(sb, member, rows) {
-    const last = new Map(rows.map(r => [K(r.collection, String(r.id)), JSON.stringify(r.data)]));   // what the database holds
+    const last = new Map(rows.filter(r => known(r.collection, r.id)).map(r => [K(r.collection, String(r.id)), JSON.stringify(r.data)]));   // what the database holds (records the app shows)
     const keepUnsent = () => {
       try {
         const now = snapshot(HA.db()), up = [], del = [];
@@ -224,6 +234,7 @@
     // puts a record's database version (or a combined version) into what this device shows; undefined removes it
     function setLocal(c, id, data) {
       const DB = HA.db();
+      if (!known(c, id)) return;
       if (c === 'meta') { if (data !== undefined) DB[id] = data; return; }
       if (c === 'projfees') { if (data !== undefined) feeRow[id] = data; const pr = (DB.projects || []).find(r => String(r.id) === String(id)); if (pr) pr.fee = data?.fee || 0; return; }
       const L = DB[c] = DB[c] || [], i = L.findIndex(r => String(r.id) === String(id));
@@ -332,7 +343,7 @@
       },
       apply(p) {
         const row = (p.eventType === 'DELETE' ? p.old : p.new) || {};
-        if (!row.collection || row.id == null) return;
+        if (!row.collection || row.id == null || !known(row.collection, row.id)) return;
         const c = row.collection, id = String(row.id), k = K(c, id), DB = HA.db();
         if (p.eventType === 'DELETE') {
           if (!last.has(k)) return;
