@@ -87,7 +87,7 @@
   // ---------- drawing register ----------
   const drawTab = p => {
     const D = db(), L = D.drawings.filter(d => d.pid === p.id), f = (HA.ui.dw = HA.ui.dw || {})[p.id] || 'all';
-    const by = {}; L.forEach(d => { (by[d.disc] = by[d.disc] || []).push(d); });
+    const by = Object.create(null); L.forEach(d => { (by[d.disc] = by[d.disc] || []).push(d); });
     const rel = L.length, exe = L.filter(d => d.executed).length;
     const V = f === 'pending' ? L.filter(d => !d.executed) : L;
     const groups = HA.DISC.filter(k => by[k]).concat(Object.keys(by).filter(k => !HA.DISC.includes(k)));
@@ -161,7 +161,7 @@
 
   // ---------- office PC usage ----------
   const PCC = { Work: 'var(--sage)', WhatsApp: '#3E7B55', Social: 'var(--red)', Other: 'var(--sand)' };
-  const sumApps = recs => { const c = { Work: 0, WhatsApp: 0, Social: 0, Other: 0 }, a = {}; recs.forEach(r => Object.entries(r.apps || {}).forEach(([k, v]) => { c[HA.pcCat(k)] += v; a[k] = (a[k] || 0) + v; })); return { c, a, tot: Object.values(c).reduce((x, y) => x + y, 0) }; };
+  const sumApps = recs => { const c = { Work: 0, WhatsApp: 0, Social: 0, Other: 0 }, a = Object.create(null); recs.forEach(r => Object.entries(r.apps && typeof r.apps === 'object' ? r.apps : {}).forEach(([k, v]) => { v = Number(v); if (!Number.isFinite(v) || v < 0 || v > 1440) return; const cat = HA.pcCat(k); c[cat in c ? cat : 'Other'] += v; a[k] = (a[k] || 0) + v; })); return { c, a, tot: Object.values(c).reduce((x, y) => x + y, 0) }; };
   const h = m => (m / 60).toFixed(1) + ' h';
   const toMin = s => { const [a, b] = (s || '0:0').split(':').map(Number); return a * 60 + b; };
   const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0');

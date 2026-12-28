@@ -330,7 +330,7 @@
       if (!LIVE) { await load('data-extra.js'); await Store.load(); me = { role: 'Principal Architect' }; }
       else {
         if (!window.supabase) await load('vendor/supabase-2.119.2.js');   // pinned copy served from this site
-        sb = HA.sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true } });
+        sb = HA.sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true }, global: { fetch: (a, b) => HA.netFetch(a, b) }, db: { retry: false } });
         let { data: { session } } = await sb.auth.getSession(); if (!session) session = await login();
         const email = (session.user.email || '').toLowerCase();
         let { data: m, error: mErr } = await sb.from('members').select('*').eq('email', email).maybeSingle();
@@ -338,7 +338,7 @@
           const cm = await Store.loadCached(email);
           if (!cm) throw new Error('No signal, and this phone has not opened the inspector app before. Connect once to download your inspections.');
           me = cm; netShow(); const h = location.hash.match(/i=([\w-]+)/); h ? openInsp(h[1]) : list();
-          addEventListener('online', async () => { try { await Store.load(); Out.kick(); netShow(); if (!S.insp) list(); } catch (e) { } }, { once: true });
+          addEventListener('online', async () => { try { await Store.load(); Out.kick(); netShow(); if (!S.insp) list(); } catch (e) { console.warn('reload after reconnect failed', e); netShow(); } }, { once: true });
           addEventListener('hashchange', () => { const h2 = location.hash.match(/i=([\w-]+)/); if (h2 && h2[1] !== S.insp?.id) openInsp(h2[1]); });
           return;
         }

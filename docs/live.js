@@ -8,7 +8,7 @@
   const HA = (window.HA = window.HA || {});
   HA.mode = LIVE ? 'live' : 'demo';
 
-  const BASE = ['data.js', 'site-data.js', 'data-extra.js', 'photos.js', 'shapes.js', 'records.js'];
+  const BASE = ['data.js', 'site-data.js', 'data-extra.js', 'photos.js', 'shapes.js', 'records.js', 'net.js'];
   const APP = ['core.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'importer.js', 'import-ui.js', 'ui.js', 'boot.js', 'theme.js', 'photo-ui.js', 'assistant.js', 'site.js', 'app.js', 'live-ui.js'];
   const SB_CDN = 'vendor/supabase-2.119.2.js';   // pinned and served from this site (checked against the npm registry's sha512), not a floating CDN version
   const META = ['resolved', 'assigned', 'settings'];   // non-array values shared by the studio
@@ -223,7 +223,7 @@
   // the last data this device saw, so the app can open without a connection. Cleared on sign-out.
   const CACHE = email => 'cache:' + email;
   let cacheT = null;
-  function saveCache(member, rows) { clearTimeout(cacheT); cacheT = setTimeout(() => { try { HA.SI?.idb?.put(CACHE(member.email), { at: Date.now(), member, rows }); } catch (e) { } }, 300); }
+  function saveCache(member, rows) { clearTimeout(cacheT); cacheT = setTimeout(() => { Promise.resolve().then(() => HA.SI?.idb?.put(CACHE(member.email), { at: Date.now(), member, rows })).catch(e => HA.diag?.('cache', 'offline copy not saved: ' + (e && e.message || e))); }, 300); }
   async function readCache(email) { try { return await HA.SI?.idb?.get(CACHE(email)); } catch (e) { return null; } }
   function makeSync(sb, member, rows) {
     const last = new Map(rows.filter(r => known(r.collection, r.id)).map(r => [K(r.collection, String(r.id)), JSON.stringify(r.data)]));   // what the database holds (records the app shows)
@@ -233,7 +233,12 @@
         now.forEach((v, k) => { if (last.get(k) !== v) { const [c, id] = k.split('\u0001'); up.push({ c, id, data: JSON.parse(v), was: last.get(k) }); } });
         last.forEach((v, k) => { if (!now.has(k)) { const [c, id] = k.split('\u0001'); del.push({ c, id, was: v }); } });
         if (up.length || del.length) localStorage.setItem(UNSENT(member.email), JSON.stringify({ at: Date.now(), up, del })); else localStorage.removeItem(UNSENT(member.email));
-      } catch (e) { }
+        keepUnsent.warned = false;
+      } catch (e) {
+        // usually the browser's storage is full: say so, because these changes now exist only in this open window
+        HA.diag?.('sync', 'could not keep unsent changes: ' + (e && e.message || e));
+        if (!keepUnsent.warned) { keepUnsent.warned = true; HA.toast?.("This device's storage is full, so unsent changes can't be kept if you close Studio OS. Stay on this screen until it shows Saved."); }
+      }
     };
     let timer = null, busy = false, again = false, retry = null, renderPending = false, fails = 0;
     async function serverRows(list) {
@@ -415,7 +420,7 @@
     if (!LIVE) { await loadAll(APP); return; }
     try {
       if (!window.supabase) await load(SB_CDN);
-      const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, detectSessionInUrl: true } });
+      const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, detectSessionInUrl: true }, global: { fetch: (a, b) => HA.netFetch(a, b) }, db: { retry: false } });   // net.js is the one place that retries
       HA.sb = sb;
       let { data: { session } } = await sb.auth.getSession();
       sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') try { sessionStorage.setItem('ha-recovery', 1); } catch (e) { } });

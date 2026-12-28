@@ -13,9 +13,9 @@ window.HA = window.HA || {};
     ['Site execution', 10, 'Construction / Site Execution'], ['Handover', 5, 'Completed']];
   // which category each PC app or site belongs to
   HA.PCCAT = { AutoCAD: 'Work', Revit: 'Work', SketchUp: 'Work', Lumion: 'Work', 'V-Ray': 'Work', Photoshop: 'Work', Excel: 'Work', Outlook: 'Work', 'Studio OS': 'Work', 'Google Drive': 'Work', Teams: 'Work',
-    Word: 'Work', PowerPoint: 'Work', OneNote: 'Work', Teams: 'Work', Zoom: 'Work', Acrobat: 'Work', Rhino: 'Work', '3ds Max': 'Work', Enscape: 'Work', Illustrator: 'Work', InDesign: 'Work', Tally: 'Work', AnyDesk: 'Work', 'File Explorer': 'Work', Gmail: 'Work', 'Google Maps': 'Work', 'Design reference': 'Work', 'AI assistant': 'Work', Banking: 'Work', Notepad: 'Work',
+    Word: 'Work', PowerPoint: 'Work', OneNote: 'Work', Zoom: 'Work', Acrobat: 'Work', Rhino: 'Work', '3ds Max': 'Work', Enscape: 'Work', Illustrator: 'Work', InDesign: 'Work', Tally: 'Work', AnyDesk: 'Work', 'File Explorer': 'Work', Gmail: 'Work', 'Google Maps': 'Work', 'Design reference': 'Work', 'AI assistant': 'Work', Banking: 'Work', Notepad: 'Work',
     'WhatsApp Web': 'WhatsApp', WhatsApp: 'WhatsApp', Telegram: 'WhatsApp', Instagram: 'Social', YouTube: 'Social', Facebook: 'Social', 'X (Twitter)': 'Social', Netflix: 'Social', Hotstar: 'Social', 'Prime Video': 'Social', Reddit: 'Social', Snapchat: 'Social', LinkedIn: 'Other', Pinterest: 'Other', Myntra: 'Other', VLC: 'Other', Windows: 'Other', Chrome: 'Other', Spotify: 'Other', Amazon: 'Other', Flipkart: 'Other' };
-  HA.pcCat = app => HA.PCCAT[app] || 'Other';
+  HA.pcCat = app => (Object.prototype.hasOwnProperty.call(HA.PCCAT, app) && HA.PCCAT[app]) || 'Other';
 
   HA.extraSeed = function () {
     const T0 = HA.T0, iso = HA.iso;

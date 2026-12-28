@@ -32,7 +32,7 @@
     const stRows = ['Active', 'Upcoming', 'Completed', 'On Hold'].map((s, i) => [s, cnt(s), ['var(--clay)', 'var(--sky)', 'var(--sage)', 'var(--amber)'][i]]);
     const mon = HA.monthly();
     const years = [...new Set(P.filter(p => p.stage === 'Completed').map(p => p.end.slice(0, 4)))].sort();
-    const outBy = {}; D.invoices.forEach((inv, i) => { if (inv.sent && T[i].due > 0) outBy[inv.cid] = (outBy[inv.cid] || 0) + T[i].due; });
+    const outBy = Object.create(null); D.invoices.forEach((inv, i) => { if (inv.sent && T[i].due > 0) outBy[inv.cid] = (outBy[inv.cid] || 0) + T[i].due; });
     const wl = D.team.map(m => [m.name.split(' ')[0], D.tasks.filter(t => t.who === m.id && t.status !== 'Done' && !t.archived).length, m.color && HA.col(m.color)]).filter(r => r[1]).sort((a, b) => b[1] - a[1]);
     const up = [];
     D.appts.filter(a => a.status === 'Scheduled' && HA.days(a.date) >= 0 && HA.days(a.date) <= 14).forEach(a => up.push([a.date, a.time, a.type, a.title + (a.pid ? ' · ' + HA.prname(a.pid) : ''), 'appt:' + a.id]));

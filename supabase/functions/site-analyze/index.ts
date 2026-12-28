@@ -36,6 +36,7 @@ const corsFor = (req: Request): Record<string, string> => {
 const SAFE_ID = /^[A-Za-z0-9_.:=+\/@-]{1,200}$/;
 const MAX_JOBS_PER_HOUR = Number(env("SITE_AI_MAX_JOBS_PER_HOUR", "20"));
 
+// deno-lint-ignore no-explicit-any -- rows are database JSON; each field is checked where it is read
 type Rec = Record<string, any>;
 const ist = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 16);
 const json = (b: unknown, s = 200, h: Record<string, string> = {}) => new Response(JSON.stringify(b), { status: s, headers: { ...h, "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" } });
@@ -124,7 +125,7 @@ Rules:
 async function analyseInspection(id: string, job: number) {
   const insp = await rec("siinsp", id); if (!insp) throw new Error("Inspection not found");
   const pid = insp.pid;
-  const [project, rooms, tasks, finds, evs, draws] = await Promise.all([rec("projects", pid), list("sirooms", pid), list("sitasks", pid), list("sifind", pid), list("sievid", pid), list("sidraw", pid)]);
+  const [project, rooms, tasks, finds, evs] = await Promise.all([rec("projects", pid), list("sirooms", pid), list("sitasks", pid), list("sifind", pid), list("sievid", pid)]);
   await save("siinsp", { ...insp, status: "Analysing", aiError: "" });
   const E = evs.filter((e) => e.insp === id && !e.discarded);
   if (!E.length) throw new Error("No evidence was uploaded for this inspection yet.");
@@ -176,14 +177,14 @@ async function analyseInspection(id: string, job: number) {
   for (const f of out.findings ?? []) {
     const t = T.find((x) => x.id === f.task_id) ?? null;
     let status = STATUSES.includes(f.status) ? f.status : "Requires human verification";
-    const ev = (f.evidence ?? []).map((x: Rec) => ref.get(String(x.ref).replace(/[\[\]]/g, ""))).filter(Boolean).map((p: any) => ({ ev: p.ev, t: p.t }));
+    const ev = (f.evidence ?? []).map((x: Rec) => ref.get(String(x.ref).replace(/[\[\]]/g, ""))).filter(Boolean).map((p: Rec) => ({ ev: p.ev, t: p.t }));
     const notes: string[] = [];
     if (!ev.length) { status = "Requires human verification"; notes.push("No valid image was cited."); }
     if (t && (t.concealed || CONCEALED.includes(t.cat)) && status === "Appears complete") {
       const closeUp = ev.some((x: Rec) => { const e = E.find((y) => y.id === x.ev); return e?.kind === "photo"; });
       if (!closeUp) { status = "Requires human verification"; notes.push("Concealed work needs close-up photos before it is accepted."); }
     }
-    let conf = Math.max(0, Math.min(1, Number(f.confidence) || 0));
+    const conf = Math.max(0, Math.min(1, Number(f.confidence) || 0));
     if (conf < 0.5 && ["Appears complete", "Incomplete", "Partially complete"].includes(status)) status = "Requires human verification";
     const room = t?.room ?? (R.find((r) => r.id === f.room_id)?.id) ?? (ev[0] ? E.find((e) => e.id === ev[0].ev)?.room : "") ?? "";
     const d = { id: `sf-${id}-${++n}`, pid, insp: id, room, task: t?.id ?? "", status, kind: f.kind === "defect" ? "defect" : f.kind === "material" ? "material" : "progress",

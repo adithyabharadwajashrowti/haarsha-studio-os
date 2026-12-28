@@ -19,14 +19,14 @@
   HA.db = () => DB;
   HA.ui = (hot?.data?.ui) || { proj: { view: 'grid', f: 'all', cat: 'all', q: '' }, crm: { tab: 'pipeline', cat: 'all', q: '' }, tasks: { view: 'list', f: 'team', q: '', proj: 'all' }, cal: { view: 'month', anchor: '' }, fin: { tab: 'dash' }, docs: { cat: 'all', q: '', proj: 'all', tab: 'files' }, mkt: { tab: 'portfolio' }, rep: { type: 'Revenue', from: '', to: '', proj: 'all' }, team: { tab: 'people' }, ws: {} };
   hot?.snapshot?.(() => ({ DB, ui: HA.ui }));
-  HA.save = () => { if (HA.mode === 'live') { HA.live?.queue(); return; } try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { } };
+  HA.save = () => { if (HA.mode === 'live') { HA.live?.queue(); return; } try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { HA.diag?.('save', 'demo data not saved: ' + (e && e.message || e)); if (!HA._saveWarned) { HA._saveWarned = true; HA.toast?.("This browser's storage is full, so changes in this demo aren't being kept."); } } };
   HA.reset = () => { if (HA.mode === 'live') return; DB = HA.seed(); HA.save(); };
   HA.nid = p => p + (++DB.seq);
 
   // ---------- diagnostics: the last 50 problems, kept on this device only ----------
   // No record content, names, emails, phone numbers, tokens or file contents: just when, where and what kind of failure.
   const clean = m => String(m || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]').replace(/\+?\d[\d\s-]{7,}\d/g, '[number]').slice(0, 200);
-  HA.VERSION = 'v10 (2026-12-28, fail-safe review)';
+  HA.VERSION = 'v11 (2026-12-28, zero-trust review)';
   HA.diag = (kind, msg) => { try { const L = JSON.parse(localStorage.getItem('ha-diag') || '[]'); L.push({ at: new Date().toISOString(), kind, msg: clean(msg), screen: location.hash.split('/')[0].slice(0, 30) }); localStorage.setItem('ha-diag', JSON.stringify(L.slice(-50))); } catch (e) { } };
   // ---------- error boundaries: a failure degrades one part of the screen, never the whole app ----------
   let failT = 0;
@@ -244,7 +244,10 @@
   };
   HA.toast = t => { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(HA._tt); HA._tt = setTimeout(() => el.style.display = 'none', 2600); };
   HA.copy = async (text, what) => { try { await navigator.clipboard.writeText(text); HA.toast(what + ' copied to clipboard'); } catch (e) { HA.openPanel(`<h2>Copy ${esc(what)}</h2><p class="muted">Your browser blocked the clipboard. Select all and copy:</p><textarea style="width:100%;min-height:240px;font-size:13px" readonly>${esc(text)}</textarea>`); } };
-  HA.csv = rows => rows.map(r => r.map(c => { c = String(c ?? ''); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\n');
+  // Text that a spreadsheet would run as a formula (=, +, @, tab, CR, or "-" not starting a number) gets a leading
+  // apostrophe, so a client name or website enquiry like =HYPERLINK(...) stays text when the export is opened in Excel.
+  const FORMULA = /^(?:[=+@\t\r]|-(?![\d.]))/;
+  HA.csv = rows => rows.map(r => r.map(c => { const isText = typeof c === 'string'; c = String(c ?? ''); if (isText && FORMULA.test(c)) c = "'" + c; return /[",\n\r]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\n');
 
   // ---------- option lists ----------
   HA.oTeam = () => DB.team.map(t => [t.id, t.name]);
@@ -440,7 +443,7 @@
     const acN = HA.actionItems ? HA.actionItems().length : 0, acC = HA.actionItems ? HA.actionItems().filter(i => i.pri === 0).length : 0;
     $('nav').innerHTML = HA.MODS.filter(m => HA.can(m[0])).map(m => `<a href="#${esc(m[0])}" class="${cur === m[0] ? 'on' : ''} ${m[0] === 'actions' ? 'acnav' : ''}" title="${esc(m[1])}">${HA.icon(m[2])}<span class="lbl">${m[1]}</span>${m[0] === 'actions' && acN ? `<span class="nb ${acC ? 'crit' : ''}">${acN}</span>` : ''}</a>${m[0] === 'actions' ? '<div class="navsep"></div>' : ''}`).join('');
     const ab = $('acbtn'); if (ab) { ab.hidden = !HA.can('actions'); ab.innerHTML = `${HA.icon('bolt')}<span class="lbl">Action Centre</span><span class="nb ${acC ? 'crit' : ''}">${acN}</span>`; }
-    const me = HA.me(); $('pbtn').innerHTML = me.name.split(' ').map(w => w[0]).slice(0, 2).join(''); $('pbtn').style.background = me.color;
+    const me = HA.me(); $('pbtn').textContent = String(me.name || '').split(' ').map(w => w[0] || '').slice(0, 2).join(''); $('pbtn').style.background = HA.col(me.color, 'var(--ink)');
     const n = HA.notifs().filter(x => !DB.read.includes(x.k)).length; $('nbadge').hidden = !n; $('nbadge').textContent = n;
     const qc = HA.QUICK.filter(q => !q[2] || HA.can(q[2]));
     $('qcmenu').innerHTML = qc.map(q => `<button data-q="${esc(q[0])}">${HA.icon('plus')}${q[1]}</button>`).join('');

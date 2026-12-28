@@ -209,19 +209,25 @@
 
   // AI analysis: calls the site-analyze edge function, which writes findings back into the records
   HA.A.sianalyse = async el => {
-    const i = insp(el.dataset.id); if (!HA.sb) return;
+    const i = insp(el.dataset.id); if (!HA.sb || !i) return;
     el.disabled = true; el.textContent = 'Starting…';
     const { data, error } = await HA.sb.functions.invoke('site-analyze', { body: { kind: 'inspection', id: i.id } });
     if (error || !data?.job) { el.disabled = false; el.textContent = 'Run AI analysis'; HA.toast('Could not start the analysis: ' + (data?.error || error?.message || 'unknown error')); return; }
     i._job = data.job; HA.toast('AI analysis started. Findings appear here when it finishes.'); pollJob(data.job, i.id);
   };
   const pollJob = (job, inspId) => {
-    let n = 0; const t = setInterval(async () => {
-      if (++n > 90) { clearInterval(t); return; }
-      const { data } = await HA.sb.from('si_jobs').select('status,error').eq('id', job).maybeSingle();
-      const el = HA.$('sijob'); if (el) el.textContent = data ? ({ queued: 'AI analysis queued…', running: 'AI is reading the evidence…', done: 'AI analysis finished.', failed: 'AI analysis failed: ' + (data.error || '') })[data.status] : '';
+    // one request at a time (a slow reply never overlaps the next), a failed check is skipped rather than ending the wait
+    let n = 0, t = null; const clearInterval = () => { clearTimeout(t); t = null; };
+    const tick = async () => {
+      if (++n > 90) return;
+      let data = null, error = null;
+      try { ({ data, error } = await HA.sb.from('si_jobs').select('status,error').eq('id', job).maybeSingle()); } catch (e) { error = e; }
+      t = setTimeout(tick, error ? 8000 : 4000);
+      if (error) return;
+      const el = HA.$('sijob'); if (el) el.textContent = data ? ({ queued: 'AI analysis queued…', running: 'AI is reading the evidence…', done: 'AI analysis finished.', failed: 'AI analysis failed: ' + String(data.error || '').slice(0, 200) })[data.status] || '' : '';
       if (!data || data.status === 'done' || data.status === 'failed') { clearInterval(t); const i = insp(inspId); if (i) delete i._job; if (data?.status === 'done') HA.toast('AI findings are ready to review'); if (data?.status === 'failed') HA.toast('AI analysis failed: ' + (data.error || '')); }
-    }, 4000);
+    };
+    t = setTimeout(tick, 4000);
   };
 
   // ---------- findings ----------
@@ -293,13 +299,13 @@
   const evTab = (p, X, u) => {
     let E = X.evs.slice().sort((a, b) => (b.at || '').localeCompare(a.at || ''));
     if (u.evRoom !== 'all') E = E.filter(e => e.room === u.evRoom);
-    const groups = {}; E.forEach(e => (groups[(e.at || '').slice(0, 10)] = groups[(e.at || '').slice(0, 10)] || []).push(e));
+    const groups = Object.create(null); E.forEach(e => (groups[(e.at || '').slice(0, 10)] = groups[(e.at || '').slice(0, 10)] || []).push(e));
     return `${beforeAfter(p, X, u)}<div class="card"><h2>Evidence gallery <select data-sif="evRoom" data-p="${esc(p.id)}" aria-label="Room" style="font-size:14px">${[['all', 'All rooms'], ...X.rooms.map(r => [r.id, r.name])].map(([a, b]) => `<option value="${esc(a)}"${a === u.evRoom ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select></h2>${Object.keys(groups).length ? Object.entries(groups).map(([d, L]) => `<h3 class="sih">${HA.fdy(d)} <span class="note">${L.length} items</span></h3><div class="sigal">${L.map(e => thumb(e.id, e.frames?.[0]?.t)).join('')}</div>`).join('') : empty('Photos and videos from inspections appear here, tagged by room, checkpoint and task.')}</div>`;
   };
   // the same checkpoint in a room, compared across the two latest inspections that captured it
   const beforeAfter = (p, X, u) => {
     const key = e => { const i = insp(e.insp), c = i?.checkpoints?.find(c => c.id === e.cp); return e.room + '|' + (c ? c.title.replace(/^[^:]*:\s*/, '') : e.kind); };
-    const by = {}; X.evs.forEach(e => { if (!e.room) return; (by[key(e)] = by[key(e)] || []).push(e); });
+    const by = Object.create(null); X.evs.forEach(e => { if (!e.room) return; (by[key(e)] = by[key(e)] || []).push(e); });
     const pairs = Object.entries(by).map(([k, L]) => { const ins = [...new Set(L.map(e => e.insp))].map(insp).filter(Boolean).sort((a, b) => b.date.localeCompare(a.date)); return ins.length > 1 ? [k, ins[0], ins[1], L] : null; }).filter(Boolean);
     if (!pairs.length) return `<div class="card" style="margin-bottom:16px"><h2>Before and after</h2>${empty('Needs two inspections that captured the same spot.')}</div>`;
     const cur = pairs.find(x => x[0] === u.ba) || pairs[0], [k, now_, prev, L] = cur;
@@ -448,7 +454,7 @@
       ${sec(12, 'Before and after', baRows.length ? `<table><tr><th>Task</th><th>Before</th><th>Now</th></tr>${baRows.map(([t, a, b]) => `<tr><td>${esc(rname(t.room))}: ${esc(t.name)}</td><td>${esc(effStatus(a))} (${HA.fd((a.at || '').slice(0, 10))})</td><td>${esc(effStatus(b))}</td></tr>`).join('')}</table>` : '<p class="muted">No earlier inspection of the same work.</p>')}
       ${sec(13, 'Confidence levels', `<p>Average AI confidence ${F.filter(f => f.conf != null).length ? Math.round(F.filter(f => f.conf != null).reduce((a, f) => a + f.conf, 0) / F.filter(f => f.conf != null).length * 100) : '—'}%. ${F.filter(f => f.conf != null && f.conf < 0.65).length} findings below 65% are listed for human review.</p>`)}
       ${sec(14, 'Recommended actions', F.filter(f => f.action && f.action !== 'None').length ? `<ol>${F.filter(f => f.action && f.action !== 'None').map(f => `<li>${esc(f.action)} <span class="muted">(${esc(rname(f.room))})</span></li>`).join('')}</ol>` : '<p class="muted">None.</p>')}
-      ${sec(15, 'Responsible contractors', (() => { const m = {}; F.filter(SI.openFinding).forEach(f => { const c = task(f.task)?.contractor; if (c) (m[c] = m[c] || []).push(task(f.task).name); }); return Object.keys(m).length ? `<table>${Object.entries(m).map(([c, L]) => `<tr><td>${esc(c)}</td><td>${[...new Set(L)].map(esc).join(', ')}</td></tr>`).join('')}</table>` : '<p class="muted">No open items.</p>'; })())}
+      ${sec(15, 'Responsible contractors', (() => { const m = Object.create(null); F.filter(SI.openFinding).forEach(f => { const c = task(f.task)?.contractor; if (c) (m[c] = m[c] || []).push(task(f.task).name); }); return Object.keys(m).length ? `<table>${Object.entries(m).map(([c, L]) => `<tr><td>${esc(c)}</td><td>${[...new Set(L)].map(esc).join(', ')}</td></tr>`).join('')}</table>` : '<p class="muted">No open items.</p>'; })())}
       ${sec(16, 'Reinspection required', (() => { const L = C.filter(c => !SI.cpDone(c)).map(c => c.title + (c.skipped ? ` (${c.skipped})` : '')).concat(F.filter(f => SI.openFinding(f)).map(f => `${rname(f.room)}: ${task(f.task)?.name || SI.KIND[f.kind]}`)); return L.length ? `<ul>${[...new Set(L)].map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="muted">Nothing.</p>'; })())}
       <p class="muted" style="margin-top:30px;font-size:12px">Generated by Studio OS on ${new Date().toLocaleString('en-IN')}.</p></body></html>`;
     w.document.open(); w.document.write(html); w.document.close();

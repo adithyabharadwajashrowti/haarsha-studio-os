@@ -18,6 +18,7 @@ const sb = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), {
 const GRAPH = "https://graph.facebook.com/v23.0";
 const MODEL = env("WA_AI_MODEL", "claude-haiku-5-5");
 
+// deno-lint-ignore no-explicit-any -- rows are database JSON; each field is checked where it is read
 type Rec = Record<string, any>;
 const nowISO = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 16); // IST, matches the app's "YYYY-MM-DDTHH:MM"
 const todayISO = () => nowISO().slice(0, 10);

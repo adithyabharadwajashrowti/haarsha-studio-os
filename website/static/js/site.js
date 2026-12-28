@@ -84,8 +84,9 @@
       let saved = false;
       if (cfg.supabaseUrl && cfg.supabaseAnonKey) {
         try {
-          const r = await fetch(cfg.supabaseUrl.replace(/\/$/, '') + '/rest/v1/enquiries', { method: 'POST', headers: { apikey: cfg.supabaseAnonKey, Authorization: 'Bearer ' + cfg.supabaseAnonKey, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(E) });
-          saved = r.ok;
+          const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);   // a stalled connection falls back to WhatsApp/email
+          const r = await fetch(cfg.supabaseUrl.replace(/\/$/, '') + '/rest/v1/enquiries', { signal: ctl.signal, method: 'POST', headers: { apikey: cfg.supabaseAnonKey, Authorization: 'Bearer ' + cfg.supabaseAnonKey, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(E) });
+          clearTimeout(t); saved = r.ok;
         } catch (e) { saved = false; }
       }
       const summary = [`New project enquiry from the website`, `Name: ${E.name}`, `Phone: ${E.phone}`, E.email && `Email: ${E.email}`, `Project: ${E.project_type}`, E.location && `Location: ${E.location}`, E.size && `Size or property: ${E.size}`, E.timeline && `Start: ${E.timeline}`, E.budget && `Budget: ${E.budget}`, E.message && `Notes: ${E.message}`].filter(Boolean).join('\n');

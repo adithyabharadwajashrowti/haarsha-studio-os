@@ -25,14 +25,27 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '1.0.1'
+$AgentVersion = '1.1.0'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $ConfigPath) { $ConfigPath = Join-Path $Here 'agent.config.json' }
-$Cfg = Get-Content -Raw -Path $ConfigPath | ConvertFrom-Json
+function Exit-Config([string]$why) {
+  # no data folder yet: write next to the Windows event-free fallback log, then stop without retry storms
+  try { $f = Join-Path ([IO.Path]::GetTempPath()) 'StudioOS-pc-agent-config-error.txt'; Set-Content -Path $f -Value ("{0}  {1}" -f (Get-Date -Format 's'), $why) } catch { }
+  exit 2
+}
+$Cfg = $null
+try { $Cfg = Get-Content -Raw -Path $ConfigPath -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { Exit-Config "Could not read $ConfigPath : $($_.Exception.Message)" }
+if ($null -eq $Cfg -or $Cfg -isnot [pscustomobject]) { Exit-Config "$ConfigPath is not a settings object" }
 function Get-Setting($name, $default) { if ($null -ne $Cfg.$name -and "$($Cfg.$name)" -ne '') { return $Cfg.$name } return $default }
-$Interval = [int](Get-Setting 'intervalSeconds' 10)
-$IdleLimitMs = [int](Get-Setting 'idleMinutes' 5) * 60000
-$UploadEvery = [int](Get-Setting 'uploadMinutes' 5) * 60
+function Get-IntSetting($name, $default, $lo, $hi) { $v = 0; if (-not [int]::TryParse("$(Get-Setting $name $default)", [ref]$v)) { $v = $default }; return [math]::Min($hi, [math]::Max($lo, $v)) }
+$Interval = Get-IntSetting 'intervalSeconds' 10 5 60
+$IdleLimitMs = (Get-IntSetting 'idleMinutes' 5 1 60) * 60000
+$UploadEvery = (Get-IntSetting 'uploadMinutes' 5 1 60) * 60
+# only send to an HTTPS Supabase address, and only a token in the format Studio OS makes; anything else stays on the PC
+$SendUrl = ''
+if ("$($Cfg.supabaseUrl)" -match '^https://[a-z0-9-]+\.supabase\.co/?$') { $SendUrl = "$($Cfg.supabaseUrl)".TrimEnd('/') + '/rest/v1/rpc/pc_report' }
+$TokenOk = "$($Cfg.deviceToken)" -match '^[A-Za-z0-9_-]{20,128}$'
+$KeyOk = "$($Cfg.supabaseAnonKey)" -match '^[A-Za-z0-9_.-]{20,2048}$'
 if (-not $DataDir) {
   $base = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $Here 'local' }
   $DataDir = Join-Path $base 'StudioOS\pc-agent'
@@ -50,7 +63,9 @@ function Write-Log([string]$msg) {
 
 # ---------- one copy per Windows user ----------
 $mutex = New-Object System.Threading.Mutex($false, 'Local\StudioOS-PCAgent')
-if (-not $mutex.WaitOne(0)) { Write-Log 'Already running for this user; exiting.'; exit 0 }
+$owned = $false
+try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }   # an earlier copy crashed: take over
+if (-not $owned) { Write-Log 'Already running for this user; exiting.'; exit 0 }
 
 # ---------- reading Windows ----------
 if ($IsWin -and -not $Simulate) {
@@ -94,25 +109,42 @@ $Sites = @(
   @('ArchDaily|Dezeen|Architectural Digest|designboom|Archello', 'Design reference'), @('ChatGPT|Claude|Gemini', 'AI assistant'),
   @('Tally', 'Tally'), @('Bank|NetBanking', 'Banking')
 )
-foreach ($s in @(Get-Setting 'extraSites' @())) { $Sites = @(, @($s.match, $s.label)) + $Sites }
-foreach ($a in @(Get-Setting 'extraApps' @())) { $AppNames[$a.process.ToLower()] = $a.label }
+foreach ($s in @(Get-Setting 'extraSites' @())) { if ($s.match -and $s.label) { $Sites = @(, @("$($s.match)", "$($s.label)")) + $Sites } }
+foreach ($a in @(Get-Setting 'extraApps' @())) { if ($a.process -and $a.label) { $AppNames["$($a.process)".ToLower()] = "$($a.label)" } }
+# each site pattern is compiled once with a 50 ms limit, so a bad pattern in the settings can't freeze the agent
+$SiteRx = @(foreach ($s in $Sites) {
+  try { , @([regex]::new($s[0], [Text.RegularExpressions.RegexOptions]::IgnoreCase, [TimeSpan]::FromMilliseconds(50)), $s[1]) }
+  catch { Write-Log "Ignoring site pattern '$($s[0])': $($_.Exception.Message)" }
+})
+function Find-Site([string]$title) {
+  foreach ($s in $SiteRx) { try { if ($s[0].IsMatch($title)) { return $s[1] } } catch { } }
+  return $null
+}
 
 function Get-Label([string]$proc, [string]$title) {
   $p = $proc.ToLower() -replace '\.exe$', ''
   if ($p -in @('lockapp', 'logonui', 'screensaver', '')) { return $null }
   if ($Browsers.ContainsKey($p)) {
-    foreach ($s in $Sites) { if ($title -match $s[0]) { return $s[1] } }
+    $site = Find-Site $title; if ($site) { return $site }
     return "$($Browsers[$p]) (other sites)"
   }
   if ($AppNames.ContainsKey($p)) { return $AppNames[$p] }
   # Microsoft Store apps (like the WhatsApp app) all run inside ApplicationFrameHost; tell them apart by the app's name in the title
   if ($p -eq 'applicationframehost') {
     if ($title -match 'WhatsApp') { return 'WhatsApp' }
-    foreach ($s in $Sites) { if ($title -match $s[0]) { return $s[1] } }
+    $site = Find-Site $title; if ($site) { return $site }
     return 'Windows app'
   }
   if ($p -in @('shellexperiencehost', 'searchhost', 'searchapp', 'startmenuexperiencehost', 'textinputhost', 'systemsettings')) { return 'Windows' }
   return (Get-Culture).TextInfo.ToTitleCase($p)
+}
+# what is sent as an app name: printable, at most 60 characters, never a name that means something special in code
+function Get-SafeLabel([string]$l) {
+  if (-not $l) { return $null }
+  $l = ($l -replace '[\x00-\x1f\x7f<>"`\\]', '').Trim()
+  if ($l.Length -gt 60) { $l = $l.Substring(0, 60).Trim() }
+  if (-not $l -or $l -in @('__proto__', 'constructor', 'prototype')) { return 'Other app' }
+  return $l
 }
 
 # sample activity for -Simulate
@@ -141,39 +173,71 @@ function Read-Day([string]$day) {
   try {
     $j = Get-Content -Raw $f | ConvertFrom-Json
     $d = New-Day $day; $d.first = "$($j.first)"; $d.last = "$($j.last)"; $d.sent = [bool]$j.sent; $d.sentAt = "$($j.sentAt)"
-    foreach ($p in $j.seconds.PSObject.Properties) { $d.seconds[$p.Name] = [int]$p.Value }
+    if ($d.first -notmatch '^([01]\d|2[0-3]):[0-5]\d$') { $d.first = '' }
+    if ($d.last -notmatch '^([01]\d|2[0-3]):[0-5]\d$') { $d.last = $d.first }
+    if ($j.seconds) { foreach ($p in $j.seconds.PSObject.Properties) {
+      $k = Get-SafeLabel $p.Name; $v = 0
+      if ($k -and [int]::TryParse("$($p.Value)", [ref]$v) -and $v -gt 0) { $d.seconds[$k] = [math]::Min(86400, $v) }
+    } }
     return $d
   } catch { Write-Log "Could not read $f, starting fresh: $_"; return New-Day $day }
 }
-function Save-Day($d) { ($d | ConvertTo-Json -Depth 4) | Set-Content -Encoding UTF8 -Path (DayFile $d.day) }
+function Save-Day($d) {
+  # write to a temporary file first, so a crash or full disk mid-write never leaves a half-written day
+  $f = DayFile $d.day
+  try { ($d | ConvertTo-Json -Depth 4) | Set-Content -Encoding UTF8 -Path ($f + '.tmp') -ErrorAction Stop; Move-Item -Force ($f + '.tmp') $f -ErrorAction Stop }
+  catch { Write-Log "Could not save $f : $($_.Exception.Message)" }
+}
 
 # ---------- sending ----------
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
 function Send-Day($d) {
   $apps = @{}
-  foreach ($k in $d.seconds.Keys) { $m = [math]::Round($d.seconds[$k] / 60); if ($m -ge 1) { $apps[$k] = [int]$m } }
+  $total = 0
+  foreach ($k in @($d.seconds.Keys | Sort-Object { $d.seconds[$_] } -Descending)) {
+    $m = [int][math]::Round($d.seconds[$k] / 60)
+    if ($m -ge 1 -and $apps.Count -lt 150 -and ($total + $m) -le 1440) { $apps[$k] = $m; $total += $m }
+  }
   if (-not $d.first) { return $true }   # nothing used yet
-  $body = @{ p_token = "$($Cfg.deviceToken)"; p_user = "$env:USERNAME"; p_day = $d.day; p_first = $d.first; p_last = $d.last; p_apps = $apps; p_agent = "pc-agent $AgentVersion" } | ConvertTo-Json -Depth 4 -Compress
-  if (-not $Cfg.supabaseUrl) { Add-Content -Path (Join-Path $DataDir 'outbox.log') -Value $body; return $true }
-  $url = ($Cfg.supabaseUrl.TrimEnd('/')) + '/rest/v1/rpc/pc_report'
+  $body = @{ p_token = "$($Cfg.deviceToken)"; p_user = (("$env:USERNAME" -replace '[\x00-\x1f\x7f]', '') | ForEach-Object { if ($_.Length -gt 100) { $_.Substring(0, 100) } else { $_ } }); p_day = $d.day; p_first = $d.first; p_last = $d.last; p_apps = $apps; p_agent = "pc-agent $AgentVersion" } | ConvertTo-Json -Depth 4 -Compress
+  if (-not $SendUrl -or -not $TokenOk -or -not $KeyOk) {
+    if (-not $script:WarnedCfg) { Write-Log 'Not sending: the Supabase address, key or device token in agent.config.json is missing or not in the expected format. Run install.cmd again.'; $script:WarnedCfg = $true }
+    return $false
+  }
   try {
-    $null = Invoke-RestMethod -Method Post -Uri $url -TimeoutSec 20 -ContentType 'application/json; charset=utf-8' `
+    $null = Invoke-RestMethod -Method Post -Uri $SendUrl -TimeoutSec 20 -MaximumRedirection 0 -ContentType 'application/json; charset=utf-8' `
       -Headers @{ apikey = "$($Cfg.supabaseAnonKey)"; Authorization = "Bearer $($Cfg.supabaseAnonKey)" } -Body ([Text.Encoding]::UTF8.GetBytes($body))
     return $true
   } catch {
     $msg = "$_"; if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $msg = $_.ErrorDetails.Message }
-    Write-Log ("Upload for $($d.day) failed (will retry): " + ("$msg" -replace "\s+", " ").Trim())
+    $msg = ("$msg" -replace "\s+", " ").Trim(); if ($msg.Length -gt 300) { $msg = $msg.Substring(0, 300) }
+    # the database refuses days more than a week old: stop retrying those instead of trying forever
+    if ($msg -match 'day out of range') { $script:Refused = $true }
+    Write-Log ("Upload for $($d.day) failed (will retry): " + $msg)
     return $false
   }
 }
+$script:SendFails = 0
 function Send-Pending([string]$today) {
+  # returns $true when everything due was sent; the caller backs off after failures
   Save-Day $script:Day
-  Get-ChildItem -Path $DataDir -Filter 'day-*.json' | Sort-Object Name | ForEach-Object {
+  $allOk = $true
+  Get-ChildItem -Path $DataDir -Filter 'day-*.json' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
     $day = $_.BaseName.Substring(4)
+    if ($day -notmatch '^\d{4}-\d{2}-\d{2}$') { return }                 # not one of ours
     $d = if ($day -eq $today) { $script:Day } else { Read-Day $day }
-    if ($day -ne $today -and $d.sent) { if ($_.LastWriteTime -lt (Get-Date).AddDays(-30)) { Remove-Item $_.FullName }; return }
+    $old = $_.LastWriteTime -lt (Get-Date).AddDays(-30)
+    if ($day -ne $today -and $d.sent) { if ($old) { Remove-Item $_.FullName -ErrorAction SilentlyContinue }; return }
+    if ($day -lt (Get-Date).AddDays(-7).ToString('yyyy-MM-dd')) {     # too old for the database to accept
+      if (-not $d.sentAt) { Write-Log "Day $day was never sent and is now too old to report; kept on this PC only."; $d.sent = $true; $d.sentAt = 'expired'; Save-Day $d }
+      return
+    }
+    $script:Refused = $false
     if (Send-Day $d) { if ($day -ne $today) { $d.sent = $true; $d.sentAt = (Get-Date -Format 's'); Save-Day $d } }
+    elseif ($script:Refused -and $day -ne $today) { $d.sent = $true; $d.sentAt = 'refused'; Save-Day $d }
+    else { $allOk = $false }
   }
+  return $allOk
 }
 
 # ---------- tray icon (Windows only), so the person at the PC can always see it ----------
@@ -208,15 +272,17 @@ $today = Get-Date -Format 'yyyy-MM-dd'
 $Day = Read-Day $today
 $lastSave = Get-Date; $lastSend = (Get-Date).AddSeconds(-$UploadEvery + 30)   # first upload 30 s after start
 $n = 0
+$tickErrors = 0; $nextSend = (Get-Date).AddSeconds(30)
 try {
   while ($true) {
+   try {
     $now = Get-Date
     $d = $now.ToString('yyyy-MM-dd')
     if ($d -ne $Day.day) { Save-Day $Day; Write-Log "New day $d"; $Day = New-Day $d }
     $a = $null
     try { $a = Read-Activity } catch { Write-Log "Read failed: $_"; $a = @{ idle = $true } }
     if (-not $a.idle) {
-      $label = Get-Label $a.proc $a.title
+      $label = Get-SafeLabel (Get-Label "$($a.proc)" "$($a.title)")
       if ($label) {
         if (-not $Day.seconds.ContainsKey($label)) { $Day.seconds[$label] = 0 }
         $Day.seconds[$label] += $Interval
@@ -224,15 +290,27 @@ try {
       }
     }
     if (($now - $lastSave).TotalSeconds -ge 60 -or $Simulate) { Save-Day $Day; $lastSave = $now }
-    if (($now - $lastSend).TotalSeconds -ge $UploadEvery -or ($Simulate -and $n % 4 -eq 3)) { Send-Pending $d; $lastSend = $now }
+    if ($now -ge $nextSend -or ($Simulate -and $n % 4 -eq 3)) {
+      # after failed uploads wait longer each time (5, 10, 20, 40 minutes, then hourly), so an outage isn't hammered
+      if (Send-Pending $d) { $script:SendFails = 0; $nextSend = $now.AddSeconds($UploadEvery) }
+      else { $script:SendFails++; $nextSend = $now.AddSeconds([math]::Min(3600, $UploadEvery * [math]::Pow(2, [math]::Min(6, $script:SendFails - 1)))) }
+      $lastSend = $now
+    }
+    $tickErrors = 0
+   } catch {
+    # one bad reading, file or reply never stops the agent: log it and carry on (slower if it keeps happening)
+    $tickErrors++
+    Write-Log ("Check failed ($tickErrors in a row): " + ("$($_.Exception.Message)" -replace '\s+', ' '))
+    if ($tickErrors -ge 20) { Start-Sleep -Seconds 60 }
+   }
     $n++
     if ($Ticks -gt 0 -and $n -ge $Ticks) { break }
-    if ($Simulate) { Start-Sleep -Milliseconds 50 } else { for ($i = 0; $i -lt $Interval; $i++) { Pump; Start-Sleep -Seconds 1 } }
+    if ($Simulate) { Start-Sleep -Milliseconds 50 } else { for ($i = 0; $i -lt $Interval; $i++) { try { Pump } catch { }; Start-Sleep -Seconds 1 } }
   }
 } finally {
   Save-Day $Day
   try { Send-Pending $Day.day } catch { }
   if ($Tray) { $Tray.Visible = $false; $Tray.Dispose() }
   Write-Log 'Stopped'
-  $mutex.ReleaseMutex()
+  try { $mutex.ReleaseMutex() } catch { }
 }

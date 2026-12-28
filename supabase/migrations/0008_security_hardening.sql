@@ -116,6 +116,12 @@ begin
   if new.collection = 'pcdevices' and (length(coalesce(new.data ->> 'lastUser', '')) > 100 or length(coalesce(new.data ->> 'agent', '')) > 100) then
     raise exception 'PC report field too long';
   end if;
+  -- app names come from the PC: printable text only, no markup, no names that mean something special in code
+  if new.collection = 'pcusage' and jsonb_typeof(new.data -> 'apps') = 'object' and exists (
+       select 1 from jsonb_each(new.data -> 'apps') e
+        where e.key ~ '[[:cntrl:]<>"`\\]' or e.key in ('__proto__', 'constructor', 'prototype') or length(e.key) not between 1 and 60) then
+    raise exception 'PC report has an app name that is not allowed';
+  end if;
   return new;
 end $$;
 drop trigger if exists pc_report_limits on public.records;

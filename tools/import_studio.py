@@ -356,11 +356,13 @@ def read_pc_csv(path, team_ids, rep):
 def push(rows):
     url, key = os.environ.get('SUPABASE_URL', '').rstrip('/'), os.environ.get('SUPABASE_SERVICE_KEY', '')
     if not url or not key: sys.exit('Set SUPABASE_URL and SUPABASE_SERVICE_KEY to push.')
+    if not re.fullmatch(r'https://[a-z0-9-]+\.supabase\.co', url):
+        sys.exit('SUPABASE_URL must look like https://<project>.supabase.co (the key is never sent anywhere else, or without HTTPS).')
     for i in range(0, len(rows), 500):
         body = json.dumps(rows[i:i + 500]).encode()
         req = urllib.request.Request(f'{url}/rest/v1/records?on_conflict=collection,id', data=body, method='POST',
                                      headers={'apikey': key, 'Authorization': f'Bearer {key}', 'Content-Type': 'application/json', 'Prefer': 'resolution=ignore-duplicates,return=minimal'})
-        with urllib.request.urlopen(req) as res:
+        with urllib.request.urlopen(req, timeout=60) as res:
             if res.status >= 300: sys.exit(f'Push failed: HTTP {res.status}')
     print(f'Sent {len(rows)} records to Supabase. Records that already existed were left as they were.')
 

@@ -10,7 +10,8 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 # ask for administrator rights if we don't have them
 $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-  Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Token `"$Token`""
+  # the token is asked for again after elevation, never passed on the command line (visible to other programs, and quotes could change the command)
+  Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
   exit
 }
 
@@ -22,8 +23,19 @@ Write-Host ''
 
 $studio = Get-Content -Raw (Join-Path $Here 'studio.json') | ConvertFrom-Json
 if (-not $studio.supabaseUrl -or -not $studio.supabaseAnonKey) { throw 'studio.json is missing the Supabase URL or anon key. Fill it in once, then copy this folder to each PC.' }
-while ($Token.Trim().Length -lt 20) { $Token = Read-Host 'Paste this PC''s device token' }
-$Token = $Token.Trim()
+if ("$($studio.supabaseUrl)" -notmatch '^https://[a-z0-9-]+\.supabase\.co/?$') { throw 'studio.json: the Supabase URL must look like https://<project>.supabase.co' }
+if ("$($studio.supabaseAnonKey)" -notmatch '^[A-Za-z0-9_.-]{20,2048}$') { throw 'studio.json: the anon key does not look right.' }
+# never the service_role key on a PC: it would bypass every rule in the database
+try {
+  $part = "$($studio.supabaseAnonKey)".Split('.')[1].Replace('-', '+').Replace('_', '/'); while ($part.Length % 4) { $part += '=' }
+  $claims = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($part)) | ConvertFrom-Json
+} catch { $claims = $null }
+if ($claims -and "$($claims.role)" -ne 'anon') { throw 'studio.json holds a key that is not the public anon key. Use the anon (publishable) key, never the service_role key.' }
+$Token = "$Token".Trim()
+while ($Token -notmatch '^[A-Za-z0-9_-]{20,128}$') {
+  if ($Token) { Write-Warning 'That does not look like a Studio OS device token (it starts with sos_). Copy it again from Studio OS -> Office PCs.' }
+  $Token = "$(Read-Host 'Paste this PC''s device token')".Trim()
+}
 
 # check the studio database can be reached from this PC
 try {
@@ -34,10 +46,23 @@ try {
 
 $dest = Join-Path $env:ProgramData 'StudioOS\pc-agent'
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
+# Only administrators and Windows itself may change these files; everyone else can only read and run them.
+# Every user's sign-in runs agent.ps1, so if a normal user could edit it they could run code as the next person to sign in.
+$acl = New-Object System.Security.AccessControl.DirectorySecurity
+$acl.SetAccessRuleProtection($true, $false)
+$inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+$none = [System.Security.AccessControl.PropagationFlags]::None
+foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {   # SYSTEM, Administrators
+  $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($sid)), 'FullControl', $inherit, $none, 'Allow')))
+}
+$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')), 'ReadAndExecute', $inherit, $none, 'Allow')))   # Users
+Set-Acl -Path $dest -AclObject $acl
+foreach ($old in Get-ChildItem -Path $dest -Force) { Remove-Item -Force -Recurse $old.FullName }   # nothing left from an earlier install or a user
 Copy-Item -Force (Join-Path $Here 'agent.ps1') $dest
 Unblock-File (Join-Path $dest 'agent.ps1') -ErrorAction SilentlyContinue
-$cfg = [ordered]@{ supabaseUrl = $studio.supabaseUrl; supabaseAnonKey = $studio.supabaseAnonKey; deviceToken = $Token; intervalSeconds = 10; idleMinutes = 5; uploadMinutes = 5 }
+$cfg = [ordered]@{ supabaseUrl = "$($studio.supabaseUrl)".TrimEnd('/'); supabaseAnonKey = "$($studio.supabaseAnonKey)"; deviceToken = $Token; intervalSeconds = 10; idleMinutes = 5; uploadMinutes = 5 }
 ($cfg | ConvertTo-Json) | Set-Content -Encoding UTF8 (Join-Path $dest 'agent.config.json')
+Get-ChildItem -Path $dest -Force | ForEach-Object { $a = Get-Acl $_.FullName; $a.SetAccessRuleProtection($false, $false); Set-Acl $_.FullName $a }   # files follow the folder's rules
 
 # start for every user who signs in to this PC, hidden, with normal (not admin) rights
 $taskName = 'Studio OS PC agent'
