@@ -9,6 +9,19 @@
   const load = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.body.appendChild(s); });
   const toast = t => { const el = $('itoast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2800); };
   const stamp = () => new Date(Date.now() + 19800000).toISOString().slice(0, 16);   // Indian time, whatever the phone's time zone
+  // a record the app can't read (not an object, unsafe id, wrong field types) is checked or left out, never fatal (records.js)
+  function clean(L) { return (Array.isArray(L) ? L : []).map(r => r && D[r.collection] && /^[A-Za-z0-9_.:=+\/@-]{1,200}$/.test(String(r.id)) && !(String(r.id) in Object.prototype) && HA.recShape ? { ...r, data: HA.recShape(r.collection, r.id, r.data) } : null).filter(r => r && r.data); }
+  // an unexpected error never leaves a blank phone screen: recordings already taken stay queued on the phone
+  let failT = 0;
+  const recover = (kind, msg) => {
+    try { const L = JSON.parse(localStorage.getItem('ha-diag') || '[]'); L.push({ at: new Date().toISOString(), kind, msg: String(msg || '').slice(0, 200), screen: 'inspector' }); localStorage.setItem('ha-diag', JSON.stringify(L.slice(-50))); } catch (e) { }
+    const a = app(); if (!a) return;
+    if (!a.innerHTML.trim() || a.querySelector('.ipad') === null && !a.querySelector('.icam')) {
+      a.innerHTML = '<section class="ipad"><h1>Something went wrong</h1><p class="iinstr">Recordings you already took are saved on this phone and will still upload.</p><button class="ibtn" data-reload>Start again</button></section>';
+    } else if (Date.now() - failT > 8000) { failT = Date.now(); try { toast('Something went wrong on this screen. Your recordings are safe on this phone.'); } catch (e) { } }
+  };
+  addEventListener('error', e => recover('error', e.message));
+  addEventListener('unhandledrejection', e => recover('promise', e.reason && e.reason.message || e.reason));
   const fdate = s => s ? new Date(s.slice(0, 10) + 'T00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
   const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   let SI, sb = null, me = null, D = { siinsp: [], sirooms: [], sitasks: [], sifind: [], sidraw: [], sievid: [], team: [] };
@@ -30,14 +43,15 @@
         const { data, error } = await sb.from('records').select('collection,id,data').in('collection', cols).range(from, from + 999);
         if (error) throw error; rows.push(...data); if (data.length < 1000) break;
       }
-      Object.keys(D).forEach(k => D[k] = []); rows.forEach(r => D[r.collection].push(r.data));
-      try { await SI.idb.put('icache:' + me.email, { at: Date.now(), me, rows }); } catch (e) { }   // so the app opens without a signal next time
+      const ok = clean(rows);
+      Object.keys(D).forEach(k => D[k] = []); ok.forEach(r => D[r.collection].push(r.data));
+      try { await SI.idb.put('icache:' + me.email, { at: Date.now(), me, rows: ok }); } catch (e) { }   // so the app opens without a signal next time
       S.cachedAt = null;
     },
     // no signal: the last download on this phone, with anything recorded since that is still waiting to upload
     async loadCached(email) {
       const c = await SI.idb.get('icache:' + email).catch(() => null); if (!c) return null;
-      Object.keys(D).forEach(k => D[k] = []); c.rows.forEach(r => D[r.collection] && D[r.collection].push(r.data));
+      Object.keys(D).forEach(k => D[k] = []); clean(Array.isArray(c.rows) ? c.rows : []).forEach(r => D[r.collection].push(r.data));
       const waiting = await SI.idb.outAll().catch(() => []);
       waiting.filter(i => i.type === 'rec' && D[i.col]).sort((a, b) => a.k.localeCompare(b.k)).forEach(i => { const L = D[i.col], j = L.findIndex(x => x.id === i.id); if (j > -1) L[j] = i.data; else L.push(i.data); });
       S.cachedAt = c.at; return c.me;
@@ -45,7 +59,7 @@
     // saves one record. LIVE: through the outbox, so it survives a lost connection
     async save(col, rec) {
       const L = D[col], i = L.findIndex(x => x.id === rec.id); if (i > -1) L[i] = rec; else L.push(rec);
-      if (!LIVE) { const DB = JSON.parse(localStorage.getItem(DEMO_KEY)); const M = DB[col] = DB[col] || [], j = M.findIndex(x => x.id === rec.id); if (j > -1) M[j] = rec; else M.push(rec); localStorage.setItem(DEMO_KEY, JSON.stringify(DB)); return; }
+      if (!LIVE) { let DB; try { DB = JSON.parse(localStorage.getItem(DEMO_KEY)) || {}; } catch (e) { DB = {}; } const M = DB[col] = DB[col] || [], j = M.findIndex(x => x.id === rec.id); if (j > -1) M[j] = rec; else M.push(rec); localStorage.setItem(DEMO_KEY, JSON.stringify(DB)); return; }
       await Out.add({ type: 'rec', col, id: rec.id, data: JSON.parse(JSON.stringify(rec)) });
     },
     // keeps a captured file and returns the path to record. LIVE: private storage (uploaded from the outbox)
@@ -336,7 +350,7 @@
       if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => { });
       const m = location.hash.match(/i=([\w-]+)/); m ? openInsp(m[1]) : list();
       addEventListener('hashchange', () => { const h = location.hash.match(/i=([\w-]+)/); if (h && h[1] !== S.insp?.id) openInsp(h[1]); });
-    } catch (e) { console.error(e); app().innerHTML = `<section class="ipad"><h1>Couldn't load</h1><p>${esc(e.message || e)}</p><p class="imuted">Check the signal and try again. Anything already recorded is kept on this phone.</p><button class="ibtn" data-reload>Try again</button></section>`; }
+    } catch (e) { console.error(e); recover('load', e && e.message || e); app().innerHTML = `<section class="ipad"><h1>Couldn't load</h1><p>The inspections couldn't be opened right now.</p><p class="imuted">Check the signal and try again. Anything already recorded is kept on this phone.</p><button class="ibtn" data-reload>Try again</button></section>`; }
   }
   start();
 })();

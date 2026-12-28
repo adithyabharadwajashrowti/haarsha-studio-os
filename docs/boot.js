@@ -3,11 +3,11 @@
   const $ = HA.$, esc = HA.esc;
   HA.render = () => {
     const h = location.hash.slice(1) || 'overview', mod = h.startsWith('p-') ? 'projects' : h;
-    HA.shell();
+    HA.safe('shell', () => HA.shell(), '');
     if (!HA.MODS.some(m => m[0] === mod)) { location.hash = 'overview'; return; }
     if (!HA.can(mod)) { $('main').innerHTML = HA.ph('Not available for your role', `${esc(HA.me().role)}s don't have access to this module. Switch role from your profile menu.`); return; }
     const sy = scrollY;
-    $('main').innerHTML = h.startsWith('p-') ? HA.V.project(h.slice(2)) : HA.V[mod]();
+    $('main').innerHTML = HA.safe('screen ' + mod, () => h.startsWith('p-') ? HA.V.project(h.slice(2)) : HA.V[mod]());
     if (HA._keepScroll) scrollTo(0, sy); HA._keepScroll = true;
   };
   addEventListener('hashchange', () => { HA._keepScroll = false; ['qcmenu','npanel','pmenu','sres'].forEach(i => $(i).hidden = true); $('side').classList.remove('open'); HA.close(); HA.render(); scrollTo(0, 0); $('main').focus({ preventScroll: true }); });
@@ -25,7 +25,7 @@
     if (t.closest('#mobnav')) { $('side').classList.toggle('open'); return; }
     const nk = t.closest('[data-nk]'); if (nk) { const D = HA.db(); if (!D.read.includes(nk.dataset.nk)) D.read.push(nk.dataset.nk); HA.save(); hideMenus(); HA.shell(); return; }
     const q = t.closest('[data-q]'); if (q) { hideMenus(); HA.quick(q.dataset.q); return; }
-    const sr = t.closest('[data-sr]'); if (sr) { hideMenus(); $('gsearch').value = ''; const [k, id] = sr.dataset.sr.split(':'); HA.A[{ contact: 'contact', task: 'task', doc: 'doc', appt: 'appt', inv: 'inv' }[k]]({ dataset: { id } }); return; }
+    const sr = t.closest('[data-sr]'); if (sr) { hideMenus(); $('gsearch').value = ''; const [k, id] = sr.dataset.sr.split(':'); HA.safe('open ' + k, () => HA.A[{ contact: 'contact', task: 'task', doc: 'doc', appt: 'appt', inv: 'inv' }[k]]?.({ dataset: { id } }), null); return; }
     if (!t.closest('.qc') && !t.closest('.search')) hideMenus();
     if (t.matches('.ov[data-a="ovclose"]')) { HA.close(); return; }
     if (t.closest('.side') && t.closest('a')) $('side').classList.remove('open');
@@ -35,12 +35,12 @@
     if (name === 'close') { if (a.tagName !== 'A') e.preventDefault(); HA.close(); return; }
     if (name === 'readall') { const D = HA.db(); HA.notifs().forEach(n => { if (!D.read.includes(n.k)) D.read.push(n.k); }); HA.save(); notifPanel(); HA.shell(); return; }
     if (name === 'ovclose') return;
-    if (a.type === 'checkbox') { HA.A[name]?.(a); return; }
-    if (HA.A[name]) { e.preventDefault(); HA.A[name](a); }
+    if (a.type === 'checkbox') { HA.safe('action ' + name, () => HA.A[name]?.(a), null); return; }
+    if (HA.A[name]) { e.preventDefault(); HA.safe('action ' + name, () => HA.A[name](a), null); }
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { if ($('layer').innerHTML) HA.close(); hideMenus(); $('side').classList.remove('open'); }
-    if (e.key === 'Enter' && e.target.matches('[tabindex="0"][data-a]')) { e.preventDefault(); HA.A[e.target.dataset.a]?.(e.target); }
+    if (e.key === 'Enter' && e.target.matches('[tabindex="0"][data-a]')) { e.preventDefault(); HA.safe('action ' + e.target.dataset.a, () => HA.A[e.target.dataset.a]?.(e.target), null); }
     if (e.key === '/' && !e.target.matches('input,textarea,select')) { e.preventDefault(); $('gsearch').focus(); }
     if (e.key === 'Enter' && e.target.id === 'gsearch') { const f = $('sres').querySelector('a,button'); f?.click(); }
   });
@@ -49,7 +49,7 @@
     const R = HA.search(e.target.value), box = $('sres');
     if (e.target.value.trim().length < 2) { box.hidden = true; return; }
     hideMenus('sres');
-    box.innerHTML = R.length ? R.map(r => r[3] ? `<a href="${esc(r[3])}" data-a="close">${esc(r[1])}<small>${r[0]} · ${esc(r[2])}</small></a>` : `<button data-sr="${esc(r[4])}">${esc(r[1])}<small>${r[0]} · ${esc(r[2])}</small></button>`).join('') : '<p class="muted" style="padding:10px;margin:0">No matches.</p>';
+    box.innerHTML = R.length ? R.map(r => r[3] ? `<a href="${esc(HA.safeUrl(r[3]) || '#')}" data-a="close">${esc(r[1])}<small>${r[0]} · ${esc(r[2])}</small></a>` : `<button data-sr="${esc(r[4])}">${esc(r[1])}<small>${r[0]} · ${esc(r[2])}</small></button>`).join('') : '<p class="muted" style="padding:10px;margin:0">No matches.</p>';
     box.hidden = false;
   });
   // filters and inputs inside views

@@ -23,7 +23,7 @@
     return { s: ['On track', 'At risk', 'Delayed'][lvl], lvl, reasons, fin, appr };
   };
   HA.healthPill = (p, h) => { h = h || HA.health(p); return h.lvl < 0 ? '' : `<span class="pill ${['ok', 'w', 'r'][h.lvl]}" data-h="${esc(h.lvl)}" title="${esc(h.reasons.join(' · ') || 'No issues')}">${h.s}</span>`; };
-  HA.lead = p => p.team.find(x => x !== HA.P0()) || p.principal;
+  HA.lead = p => p ? ((Array.isArray(p.team) ? p.team : []).find(x => x !== HA.P0()) || p.principal || '') : '';
 
   // ---------- action items ----------
   const PRI = ['Critical', 'High', 'Medium'];
@@ -43,7 +43,8 @@
       add({ key: 'risk:' + p.id + ':' + h.lvl, cat: 'Project risks', pri: h.lvl === 2 ? 0 : 1, pid: p.id, owner: ld, what: `${p.name} is ${h.s.toLowerCase()}`, why: h.reasons.slice(0, 3).join('. ') + '.', who: `${HA.pname(ld)} leads the project`, action: h.lvl === 2 ? `Agree a recovery plan with ${HA.first(ld)}` : `Check in with ${HA.first(ld)}`, urgency: h.lvl === 2 ? 'Behind schedule now' : 'Could slip this month', btns: [['assign', 'Assign follow-up'], ['resolve', 'Acknowledge for a week']] });
     });
     D.waits.filter(w => !w.resolved && -HA.days(w.since) > 5 && HA.state(HA.proj(w.pid) || {}) !== 'On Hold').forEach(w => {
-      const p = HA.proj(w.pid), ld = HA.lead(p), d = -HA.days(w.since);
+      const p = HA.proj(w.pid); if (!p) return;   // its project was deleted
+      const ld = HA.lead(p), d = -HA.days(w.since);
       add({ key: 'wait:' + w.id, cat: 'Client communication', pri: d > 10 ? 1 : 2, pid: w.pid, owner: ld, what: `${HA.cname(w.cid)} hasn't replied for ${d} days`, why: `${w.what} for ${p.name}. The team can't move to the next step without it.`, who: `${HA.pname(ld)} owns the conversation`, action: 'Chase the client, or call them yourself', urgency: `Waiting since ${HA.fd(w.since)}`, btns: [['responded', 'Client responded', w.id], ['assign', 'Assign chase']] });
     });
     D.contacts.filter(c => c.follow && HA.days(c.follow) <= 0).forEach(c => {

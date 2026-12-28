@@ -8,7 +8,7 @@
   const HA = (window.HA = window.HA || {});
   HA.mode = LIVE ? 'live' : 'demo';
 
-  const BASE = ['data.js', 'site-data.js', 'data-extra.js', 'photos.js'];
+  const BASE = ['data.js', 'site-data.js', 'data-extra.js', 'photos.js', 'shapes.js', 'records.js'];
   const APP = ['core.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'importer.js', 'import-ui.js', 'ui.js', 'boot.js', 'theme.js', 'photo-ui.js', 'assistant.js', 'site.js', 'app.js', 'live-ui.js'];
   const SB_CDN = 'vendor/supabase-2.119.2.js';   // pinned and served from this site (checked against the npm registry's sha512), not a floating CDN version
   const META = ['resolved', 'assigned', 'settings'];   // non-array values shared by the studio
@@ -18,10 +18,22 @@
   let KNOWN = null;
   const known = (c, id) => {
     if (!KNOWN) { const sk = HA.seed(); KNOWN = new Set(Object.keys(sk).filter(k => Array.isArray(sk[k]) && !LOCAL.includes(k)).concat(HA.EXTRA_COLS || [], ['meta', 'projfees'])); }
-    if (!KNOWN.has(c) || !SAFE_ID.test(String(id))) return false;
+    if (!KNOWN.has(c) || !SAFE_ID.test(String(id)) || String(id) in Object.prototype) return false;   // e.g. "__proto__", "constructor"
     return c !== 'meta' || META.includes(String(id));
   };
   HA._known = known;   // for tests
+  const shape = (c, id, data) => HA.recShape(c, id, data);   // records.js
+  const TY = v => HA.recType(v);
+  // a database row the app can use, or null when it must be left out (unknown, unsafe, corrupt, oversized)
+  const intake = r => {
+    if (!r || !r.collection || r.id == null || !known(r.collection, r.id)) return null;
+    if (r.collection === 'meta') { const d = HA.recShape('meta', String(r.id), r.data); return d ? { ...r, id: String(r.id), data: d } : null; }
+    let size = 0; try { size = JSON.stringify(r.data).length; } catch (e) { return null; }
+    if (size > 1048576) return null;
+    const d = shape(r.collection, r.id, r.data);
+    return d ? { ...r, id: String(r.id), data: d } : null;
+  };
+  HA._intake = intake;   // for tests
   // project fees are stored apart from projects ("projfees"), so people without finance access never receive them
   const FIN = ['Principal Architect', 'Studio Administrator', 'Accounts Manager'];
   const finOK = () => FIN.includes(HA.member?.role);
@@ -106,10 +118,13 @@
     for (let from = 0; ; from += page) {
       const { data, error } = await sb.from('records').select('collection,id,data').order('collection').order('id').range(from, from + page - 1);
       if (error) throw error;
+      if (!Array.isArray(data)) throw new Error('Unexpected reply from the database');
       rows.push(...data);
       if (data.length < page) break;
     }
-    return rows;
+    const ok = [];
+    rows.forEach(r => { const x = intake(r); if (x) ok.push(x); else HA.diag?.('skipped a record', String(r && r.collection).slice(0, 20)); });
+    return ok;
   }
   function buildDB(rows, member) {
     const sk = HA.seed();
@@ -227,7 +242,7 @@
       for (const [c, ids] of Object.entries(by)) for (let i = 0; i < ids.length; i += 150) {
         const { data, error } = await sb.from('records').select('collection,id,data').eq('collection', c).in('id', ids.slice(i, i + 150));
         if (error) throw error;
-        (data || []).forEach(r => out.set(K(r.collection, String(r.id)), r.data));
+        (Array.isArray(data) ? data : []).forEach(r => { const x = intake(r); if (x) out.set(K(x.collection, x.id), x.data); });
       }
       return out;
     }
@@ -342,8 +357,9 @@
         } finally { S.reconciling = false; S.batching = false; }
       },
       apply(p) {
-        const row = (p.eventType === 'DELETE' ? p.old : p.new) || {};
+        let row = (p.eventType === 'DELETE' ? p.old : p.new) || {};
         if (!row.collection || row.id == null || !known(row.collection, row.id)) return;
+        if (p.eventType !== 'DELETE') { row = intake(row); if (!row) return; }
         const c = row.collection, id = String(row.id), k = K(c, id), DB = HA.db();
         if (p.eventType === 'DELETE') {
           if (!last.has(k)) return;
@@ -417,7 +433,7 @@
         // no connection: open with what this device saw last, if anything
         fromCache = await readCache(email);
         if (!fromCache || /jwt|expired|401/i.test(e.message || '')) throw e;
-        member = fromCache.member; server = fromCache.rows;
+        member = fromCache.member; server = (Array.isArray(fromCache.rows) ? fromCache.rows : []).map(intake).filter(Boolean);   // an older copy is checked too
       }
       if (!member || member.active === false) {
         gate(`<p class="gerr">You're signed in as ${esc(email)}, but this email isn't on the studio's team list yet. Ask Harsha or Adithya to add you.</p><button class="gbtn" id="gout">Sign out</button>`);

@@ -259,8 +259,11 @@ async function analyseDocument(id: string, job: number) {
 // ---------- HTTP ----------
 Deno.serve(async (req) => {
   const H = corsFor(req), J = (b: unknown, st = 200) => json(b, st, H);
+  const origin = req.headers.get("Origin");
+  if (origin && !ORIGINS.includes(origin)) return J({ error: "Not allowed from this website." }, 403);   // browsers on other sites: refused outright
   if (req.method === "OPTIONS") return new Response("ok", { headers: H });
   if (req.method !== "POST") return J({ error: "POST only" }, 405);
+  if (!env("ANTHROPIC_API_KEY")) return J({ error: "Site analysis is not switched on yet." }, 503);   // nothing is recorded until it is
   try {
     // who is asking: a signed-in Studio OS member
     const auth = req.headers.get("Authorization") ?? "";
@@ -272,9 +275,12 @@ Deno.serve(async (req) => {
     const { data: m } = await sb.from("members").select("*").eq("email", email).eq("active", true).maybeSingle();
     if (!m) return J({ error: "Not on the studio team list." }, 403);
     if (Number(req.headers.get("Content-Length") ?? "0") > 2048) return J({ error: "Request too large." }, 413);
-    const body = await req.json().catch(() => null);
-    const kind = body?.kind, id = body?.id;
-    if (!["inspection", "drawing", "document"].includes(kind) || typeof id !== "string" || !SAFE_ID.test(id)) return J({ error: "Send { kind, id }." }, 400);
+    const raw = await req.text();
+    if (raw.length > 2048) return J({ error: "Request too large." }, 413);                     // also when no length was declared
+    let body: { kind?: unknown; id?: unknown } | null = null;
+    try { body = JSON.parse(raw); } catch { body = null; }
+    const kind = typeof body?.kind === "string" ? body.kind : "", id = typeof body?.id === "string" ? body.id : "";
+    if (!["inspection", "drawing", "document"].includes(kind) || !SAFE_ID.test(id)) return J({ error: "Send { kind, id }." }, 400);
     let pid = "";
     if (kind === "inspection") {
       const i = await rec("siinsp", id); if (!i) return J({ error: "Inspection not found" }, 404);

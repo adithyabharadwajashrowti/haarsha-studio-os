@@ -26,10 +26,16 @@
   // ---------- diagnostics: the last 50 problems, kept on this device only ----------
   // No record content, names, emails, phone numbers, tokens or file contents: just when, where and what kind of failure.
   const clean = m => String(m || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]').replace(/\+?\d[\d\s-]{7,}\d/g, '[number]').slice(0, 200);
-  HA.VERSION = 'v9 (2026-12-28, security review)';
+  HA.VERSION = 'v10 (2026-12-28, fail-safe review)';
   HA.diag = (kind, msg) => { try { const L = JSON.parse(localStorage.getItem('ha-diag') || '[]'); L.push({ at: new Date().toISOString(), kind, msg: clean(msg), screen: location.hash.split('/')[0].slice(0, 30) }); localStorage.setItem('ha-diag', JSON.stringify(L.slice(-50))); } catch (e) { } };
-  addEventListener('error', e => HA.diag('error', e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')));
-  addEventListener('unhandledrejection', e => HA.diag('promise', e.reason?.message || e.reason));
+  // ---------- error boundaries: a failure degrades one part of the screen, never the whole app ----------
+  let failT = 0;
+  const failNote = () => { const n = Date.now(); if (n - failT > 8000 && HA.toast) { failT = n; try { HA.toast("Part of this screen couldn't be shown. The rest of the app still works."); } catch (e) { } } };
+  HA.fail = (where, err) => { HA.diag('fail', where + ': ' + (err && err.message || err)); failNote(); };
+  HA.failBox = where => `<div class="okbox failbox" role="alert"><b>This part couldn't be shown.</b> Some of its information has a shape the app can't read. Everything else still works.<div class="row" style="margin-top:10px"><button class="btn s" data-reload>Reload</button><button class="btn s g" data-a="diagcopy">Copy diagnostics</button></div><small class="muted">${esc(String(where).slice(0, 40))}</small></div>`;
+  HA.safe = (where, fn, fallback) => { try { return fn(); } catch (e) { HA.fail(where, e); return fallback !== undefined ? fallback : HA.failBox(where); } };
+  addEventListener('error', e => { HA.diag('error', e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')); failNote(); });
+  addEventListener('unhandledrejection', e => { HA.diag('promise', e.reason?.message || e.reason); failNote(); });
   HA.diagText = () => { let L = []; try { L = JSON.parse(localStorage.getItem('ha-diag') || '[]'); } catch (e) { }
     const ua = navigator.userAgent, plat = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'other';
     return [`Studio OS diagnostics · ${new Date().toISOString()}`, `App ${HA.VERSION || ''} · ${plat} · ${matchMedia('(display-mode: standalone)').matches ? 'installed app' : 'browser'} · ${innerWidth}×${innerHeight} · ${navigator.onLine ? 'online' : 'offline'} · sync ${HA.live?.status || HA.mode}`, ...L.map(x => `${x.at} ${x.kind} [${x.screen}] ${x.msg}`)].join('\n'); };
@@ -47,7 +53,16 @@
   HA.fdy = s => s ? pd(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
   HA.rel = s => { const d = HA.days(s); return d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d === -1 ? 'Yesterday' : d < 0 ? Math.abs(d) + ' days ago' : 'In ' + d + ' days'; };
   // files that a browser would run as a page (HTML, SVG, XML, scripts) are stored as plain downloads
-  HA.safeType = (t, name) => (/x?html|svg|javascript|ecmascript|x-sh|(^|\/|\+)xml$/i.test(t || '') || /\.(x?html?|svgz?|xml|m?js|xsl)$/i.test(name || '') ? 'application/octet-stream' : (t || 'application/octet-stream'));
+  const ACTIVE_EXT = /\.(x?html?|shtml|svgz?|xml|xslt?|[mc]?js|php|swf|hta)$/i;
+  const OK_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif', 'image/tiff', 'text/plain', 'text/csv',
+    'application/zip', 'application/x-zip-compressed', 'application/vnd.rar', 'application/x-7z-compressed', 'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'image/vnd.dwg', 'image/vnd.dxf', 'application/acad',
+    'application/x-dwg', 'application/dxf', 'application/vnd.sketchup.skp', 'video/mp4', 'video/quicktime', 'audio/mpeg', 'audio/mp4'];   // same list as the storage bucket (0008)
+  HA.safeType = (t, name) => (ACTIVE_EXT.test(name || '') || !OK_TYPES.includes(String(t || '').toLowerCase()) ? 'application/octet-stream' : String(t).toLowerCase());
+  HA.safePath = p => ACTIVE_EXT.test(p) ? p + '.txt' : p;   // stored name only; the download keeps the original file name
+  // an address the app may open or load: https, blob, raster data images, in-app routes and relative paths; anything else becomes blank
+  HA.safeUrl = u => { const s = String(u ?? '').trim(); return /^(https:\/\/|blob:|data:image\/(png|jpe?g|webp|gif);|#|\.?\/(?!\/)|[\w-]+(\/|\.(html|jpg|jpeg|png|webp|pdf)(\?|#|$)))/i.test(s) && !/^(javascript|vbscript|data:(?!image\/(png|jpe?g|webp|gif);))/i.test(s) ? s : ''; };
   HA.num = v => (typeof v === 'number' && isFinite(v) ? v.toLocaleString('en-IN') : esc(v));   // a figure for display: numbers formatted, anything else escaped
   HA.inr = n => '₹' + Math.round(n || 0).toLocaleString('en-IN');
   HA.cr = n => { n = n || 0; const a = Math.abs(n); return a >= 1e7 ? '₹' + (n / 1e7).toFixed(2).replace(/\.?0+$/, '') + ' Cr' : a >= 1e5 ? '₹' + (n / 1e5).toFixed(1).replace(/\.0$/, '') + ' L' : HA.inr(n); };
@@ -221,11 +236,11 @@
         if (f.req && (out[f.k] === '' || (f.t === 'file' && !out[f.k].length))) { HA.fieldErr(el, f.l + ' is required.'); return; }
         if (f.t === 'email' && out[f.k] && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out[f.k])) { HA.fieldErr(el, 'That email address doesn\'t look right.'); return; }
       }
-      HA._saving = true; let r; try { r = onSave(out); } finally { HA._saving = false; } if (r === false) return;
+      HA._saving = true; let r; try { r = onSave(out); } catch (err) { HA.fail('save ' + title, err); $('ferr') && ($('ferr').textContent = "This couldn't be saved. Nothing was changed. Try again, or copy diagnostics from Settings."); return; } finally { HA._saving = false; } if (r === false) return;
       HA.dropDraft(); HA.save(); HA.close(true); HA.render();
       if (HA.mode === 'live' && (!navigator.onLine || ['offline', 'cached', 'signin'].includes(HA.live?.status))) HA.toast('Saved on this device. It will be sent to the studio database when the connection is back.');
     });
-    if (o.del) $('mfdel').addEventListener('click', () => { if ($('mfdel').dataset.sure) { o.del(); HA.dropDraft(); HA.save(); HA.close(true); HA.render(); } else { $('mfdel').dataset.sure = 1; $('mfdel').textContent = 'Click again to delete'; } });
+    if (o.del) $('mfdel').addEventListener('click', () => { if ($('mfdel').dataset.sure) { try { o.del(); } catch (err) { HA.fail('delete ' + title, err); return; } HA.dropDraft(); HA.save(); HA.close(true); HA.render(); } else { $('mfdel').dataset.sure = 1; $('mfdel').textContent = 'Click again to delete'; } });
   };
   HA.toast = t => { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(HA._tt); HA._tt = setTimeout(() => el.style.display = 'none', 2600); };
   HA.copy = async (text, what) => { try { await navigator.clipboard.writeText(text); HA.toast(what + ' copied to clipboard'); } catch (e) { HA.openPanel(`<h2>Copy ${esc(what)}</h2><p class="muted">Your browser blocked the clipboard. Select all and copy:</p><textarea style="width:100%;min-height:240px;font-size:13px" readonly>${esc(text)}</textarea>`); } };
@@ -344,7 +359,7 @@
   HA.DOCMAX = 50 * 1048576;   // the free plan's limit per file
   HA.docFiles = {
     live: () => !!(HA.sb && HA.member),
-    path: (id, rev, f) => `docs/${id}/${rev}-${(f.name.normalize('NFKD').replace(/[^\w. -]+/g, '').replace(/\s+/g, '-').slice(-120)) || 'file'}`,
+    path: (id, rev, f) => HA.safePath(`docs/${id}/${rev}-${(String(f.name || '').normalize('NFKD').replace(/[^\w. -]+/g, '').replace(/\s+/g, '-').replace(/^\.+/, '').slice(-120)) || 'file'}`),
     q() { try { return JSON.parse(localStorage.getItem('ha-docq') || '[]'); } catch (e) { return []; } },
     setq(q) { try { localStorage.setItem('ha-docq', JSON.stringify(q)); } catch (e) { } },
     state(path) { const x = HA.docFiles.q().find(i => i.path === path); return !x ? 'stored' : x.err ? 'failed' : 'waiting'; },

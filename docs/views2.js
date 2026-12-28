@@ -161,12 +161,12 @@
     ${live ? '' : `<p class="note">${blob ? 'Preview from your upload in this session.' : d.file ? '' : HA.docFiles.live() ? 'This entry has no file attached. Upload it again to store it.' : 'File preview and download come with file storage in the live app.'}</p>`}`, { drawer: 1 });
     const im = document.querySelector('img[data-docimg]');
     if (im) { const noPrev = () => im.replaceWith(Object.assign(document.createElement('p'), { className: 'note', textContent: 'This browser cannot preview this image format (for example iPhone HEIC photos). Use Download to open it.' }));
-      im.onerror = noPrev; F.url(im.dataset.docimg).then(u => { im.src = u; }).catch(noPrev); }
+      im.onerror = noPrev; F.url(im.dataset.docimg).then(u => { const s = HA.safeUrl(u); if (s) im.src = s; else noPrev(); }).catch(noPrev); }
   };
   HA.A.diagcopy = () => HA.copy(HA.diagText(), 'Diagnostics');
   HA.A.dfile = async el => {
     const w = window.open('about:blank', '_blank'); if (w) w.opener = null;
-    try { const u = await HA.docFiles.url(el.dataset.path, el.dataset.dl); if (w) w.location = u; else location.href = u; }
+    try { const u = HA.safeUrl(await HA.docFiles.url(el.dataset.path, el.dataset.dl)); if (!u) throw new Error('unexpected address'); if (w) w.location = u; else location.href = u; }
     catch (e) { if (w) w.close(); HA.toast('Could not open the file: ' + (e.message || e)); }
   };
   HA.A.dretry = () => { HA.docFiles.setq(HA.docFiles.q().map(i => Object.assign(i, { err: '' }))); HA.docFiles.kick(true); HA.toast('Trying again'); };

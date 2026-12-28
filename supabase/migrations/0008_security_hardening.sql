@@ -9,6 +9,8 @@ alter table public.records add constraint records_collection_known check (collec
   'groups','feestages','pcusage','pcdevices','sirooms','sitasks','siinsp','sievid','sifind','sidraw','simat','meta','projfees')) not valid;
 alter table public.records add constraint records_id_safe check (id ~ '^[A-Za-z0-9_.:=+/@-]{1,200}$') not valid;
 alter table public.records add constraint records_size_cap check (octet_length(data::text) <= 1048576) not valid;
+alter table public.records add constraint records_id_not_reserved check (id not in ('__proto__','constructor','prototype','hasOwnProperty','isPrototypeOf',
+  'propertyIsEnumerable','toLocaleString','toString','valueOf','__defineGetter__','__defineSetter__','__lookupGetter__','__lookupSetter__')) not valid;
 alter table public.records add constraint records_meta_known check (collection <> 'meta' or id in ('resolved','assigned','settings')) not valid;
 -- "not valid" = checked on every new write; existing rows were verified separately (see the report) and can be validated with:
 -- alter table public.records validate constraint records_collection_known; (same for records_id_safe, records_size_cap, records_meta_known)
@@ -115,15 +117,52 @@ end $$;
 drop trigger if exists pc_report_limits on public.records;
 create trigger pc_report_limits before insert or update on public.records for each row execute function public.pc_report_limits();
 
+-- 9. File storage: nothing a browser would run as a page or script can be stored, whatever the upload tool claims.
+--    The app stores such files as plain downloads under a ".txt" name; the download keeps the original file name.
+update storage.buckets set allowed_mime_types = array[
+  'application/octet-stream','application/pdf','image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif','image/tiff',
+  'text/plain','text/csv','application/zip','application/x-zip-compressed','application/vnd.rar','application/x-7z-compressed',
+  'application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint','application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'image/vnd.dwg','image/vnd.dxf','application/acad','application/x-dwg','application/dxf','application/vnd.sketchup.skp',
+  'video/mp4','video/quicktime','audio/mpeg','audio/mp4']
+where id = 'studio-docs';
+create or replace function public.safe_file_name(n text) returns boolean language sql immutable as $$
+  select coalesce(lower(substring(n from '\.([^./]+)$')), '') <> all (array['html','htm','xhtml','shtml','svg','svgz','xml','xsl','xslt','js','mjs','cjs','php','swf','hta'])
+     and n !~ '(^|/)\.\.?(/|$)' and length(n) <= 400 $$;
+drop policy if exists studio_docs_insert on storage.objects;
+create policy studio_docs_insert on storage.objects for insert to authenticated with check (
+  bucket_id = 'studio-docs' and split_part(name, '/', 1) = 'docs' and public.safe_file_name(name)
+  and public.my_role() is not null and public.my_role() <> 'Site Inspector');
+drop policy if exists studio_docs_update on storage.objects;
+create policy studio_docs_update on storage.objects for update to authenticated
+  using (bucket_id = 'studio-docs' and owner_id = auth.uid()::text)
+  with check (bucket_id = 'studio-docs' and owner_id = auth.uid()::text and split_part(name, '/', 1) = 'docs' and public.safe_file_name(name));
+drop policy if exists site_evidence_insert on storage.objects;
+create policy site_evidence_insert on storage.objects for insert to authenticated with check (
+  bucket_id = 'site-evidence' and public.safe_file_name(name)
+  and public.my_role() = any (array['Principal Architect','Studio Administrator','Senior Architect','Project Architect','Junior Architect','Interior Designer','Drafting Team','Site Inspector']));
+
 -- 8. Tidy permissions that RLS already blocks.
 revoke insert, update, delete on public.audit_log, public.wa_inbox, public.si_jobs from authenticated;
 revoke update, delete on public.enquiries from authenticated;
-revoke execute on function public.on_project_team(text), public.can_read_doc_file(text), public.members_audit() from anon;
-revoke execute on function public.members_audit() from public, authenticated;
+-- Functions are callable by PUBLIC by default, and Supabase also grants new functions to anon, so both are revoked.
+-- Permission helpers: signed-in users only (the row and storage rules call them). The PC agent's pc_report stays public.
+revoke execute on function public.on_project_team(text), public.can_read_doc_file(text), public.my_role(), public.my_team_id(), public.my_email(),
+  public.is_boss(), public.can_read(text), public.can_write(text), public.can_read_row(text, jsonb), public.can_write_row(text, jsonb),
+  public.can_read_doc(jsonb), public.can_see_pipeline(), public.safe_file_name(text) from public, anon;
+grant execute on function public.on_project_team(text), public.can_read_doc_file(text), public.my_role(), public.my_team_id(), public.my_email(),
+  public.is_boss(), public.can_read(text), public.can_write(text), public.can_read_row(text, jsonb), public.can_write_row(text, jsonb),
+  public.can_read_doc(jsonb), public.can_see_pipeline(), public.safe_file_name(text) to authenticated, service_role;
+-- Trigger functions are never called directly.
+revoke execute on function public.members_audit(), public.docs_access_guard(), public.projects_fee_split(), public.records_stamp(),
+  public.project_team_guard(), public.pc_report_limits() from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- UNDO (run in the SQL editor to return to 0007):
--- alter table public.records drop constraint if exists records_collection_known, drop constraint if exists records_id_safe, drop constraint if exists records_size_cap, drop constraint if exists records_meta_known;
+-- alter table public.records drop constraint if exists records_collection_known, drop constraint if exists records_id_safe, drop constraint if exists records_size_cap, drop constraint if exists records_meta_known, drop constraint if exists records_id_not_reserved;
 -- drop trigger if exists project_team_guard on public.records; drop trigger if exists members_guard on public.members;
 -- drop trigger if exists enquiry_limits on public.enquiries; drop trigger if exists pc_report_limits on public.records;
--- then re-run the can_read / can_write definitions and the records_delete / records_update policies from 0006.
+-- update storage.buckets set allowed_mime_types = null where id = 'studio-docs';
+-- then re-run the can_read / can_write definitions, the records_delete / records_update policies and the three storage policies from 0006 / 0005.

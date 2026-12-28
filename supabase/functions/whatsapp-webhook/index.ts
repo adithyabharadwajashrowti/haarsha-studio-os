@@ -201,14 +201,19 @@ Deno.serve(async (req) => {
     return new Response("forbidden", { status: 403 });
   }
   if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+  if (Number(req.headers.get("Content-Length") ?? "0") > 1_000_000) return new Response("too large", { status: 413 });
   const raw = await req.text();
+  if (raw.length > 1_000_000) return new Response("too large", { status: 413 });
   if (!(await validSignature(raw, req.headers.get("x-hub-signature-256")))) return new Response("bad signature", { status: 401 });
   let body: Rec;
   try { body = JSON.parse(raw); } catch { return new Response("bad json", { status: 400 }); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return new Response("bad payload", { status: 400 });
+  const arr = (v: unknown): Rec[] => Array.isArray(v) ? v.filter((x) => x && typeof x === "object" && !Array.isArray(x)) as Rec[] : [];
   const jobs: Promise<void>[] = [];
-  for (const entry of body.entry ?? []) for (const change of entry.changes ?? []) {
-    const value = change.value ?? {};
-    for (const msg of value.messages ?? []) {
+  for (const entry of arr(body.entry)) for (const change of arr(entry.changes)) {
+    const value = (change.value && typeof change.value === "object") ? change.value as Rec : {};
+    for (const msg of arr(value.messages)) {
+      if (typeof msg.id !== "string" || !/^[A-Za-z0-9_.:=+\/@-]{1,200}$/.test(msg.id)) continue;   // a message id the database accepts
       if (!msg.group_id && !msg.group) continue; // only group messages feed projects
       jobs.push(handleMessage(msg, value).catch(async (e) => { console.error(e); await sb.from("wa_inbox").update({ error: String(e?.message ?? e) }).eq("id", msg.id); }));
     }

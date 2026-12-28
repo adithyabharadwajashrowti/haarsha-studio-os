@@ -350,7 +350,7 @@
     if (error) { HA.toast('Upload failed: ' + error.message); rec.uploadError = error.message; } else { rec.path = path; HA.toast('Uploaded'); }
     HA.save(); HA.render();
   };
-  HA.A.sidrawopen = async el => { const d = db().sidraw.find(x => x.id === el.dataset.id); const u = await SI.url(d.path); if (u) window.open(u, '_blank', 'noopener'); else HA.toast('File not available on this device.'); };
+  HA.A.sidrawopen = async el => { const d = db().sidraw.find(x => x.id === el.dataset.id); const u = HA.safeUrl(await SI.url(d.path)); if (u) window.open(u, '_blank', 'noopener'); else HA.toast('File not available on this device.'); };
   HA.A.sidrawai = async el => {
     const d = db().sidraw.find(x => x.id === el.dataset.id); el.disabled = true; el.textContent = 'Reading…';
     const { data, error } = await HA.sb.functions.invoke('site-analyze', { body: { kind: 'drawing', id: d.id } });

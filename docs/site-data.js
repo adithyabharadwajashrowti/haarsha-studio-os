@@ -232,7 +232,7 @@ window.HA = window.HA || {};
   };
   // Fills every <img data-sipath> / <video data-sipath> on the page with a viewable address.
   SI.hydrate = root => (root || document).querySelectorAll('[data-sipath]:not([data-sidone])').forEach(async el => {
-    el.dataset.sidone = 1; const u = await SI.url(el.dataset.sipath); if (u) el.src = u; else el.closest('.sithumb')?.classList.add('missing');
+    el.dataset.sidone = 1; const u = HA.safeUrl ? HA.safeUrl(await SI.url(el.dataset.sipath)) : ''; if (u) el.src = u; else el.closest('.sithumb')?.classList.add('missing');
   });
 
   // Simulated evidence for the demo: a labelled drawing, never presented as a real photo.

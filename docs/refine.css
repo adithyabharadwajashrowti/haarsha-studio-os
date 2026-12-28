@@ -87,3 +87,4 @@ td.num,th.num{font-variant-numeric:tabular-nums}
 .ph h1, .ws h1, .phero h1{overflow-wrap:anywhere}
 .pc2 .lo{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 @media (max-width:760px){ .pc2 h3{-webkit-line-clamp:2} }
+.failbox{border-left-color:var(--clay,#a8553a);margin:12px 0}.failbox small{display:block;margin-top:6px}

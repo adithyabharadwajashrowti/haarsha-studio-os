@@ -290,7 +290,7 @@ Name:                     Signature:                     Date:`;
       if (i === 2 && d >= 7) add({ key: 'chv:' + c.id, cat: 'Site and drawings', pri: 2, pid: c.pid, owner: lead(p), what: `Site change not checked at site yet`, why: `“${c.desc}” was revised on ${HA.fd(c.revised)}. Close it at the next site visit.`, who: `${HA.pname(lead(p))} leads ${p.name}`, action: 'Verify at the next site visit', urgency: `Revised ${HA.fd(c.revised)}`, btns: [['chadv', 'Verified at site', c.id]] });
     });
     D.visits.filter(v => v.status !== 'Completed' && HA.days(v.date) < 0).forEach(v => {
-      const p = HA.proj(v.pid); add({ key: 'vl:' + v.id, cat: 'Site and drawings', pri: HA.days(v.date) < -2 ? 1 : 2, pid: v.pid, owner: v.who, what: `No report for the site visit on ${HA.fd(v.date)}`, why: `${v.purpose} at ${p ? p.name : 'site'}. Was it done? What was seen?`, who: `${HA.pname(v.who)} was going`, action: 'Record what happened at site', urgency: `${-HA.days(v.date)} day${HA.days(v.date) < -1 ? 's' : ''} ago`, btns: [['vlog', 'Record visit', v.id], ['assign', 'Assign']] });
+      const p = HA.proj(v.pid); if (!p) return; add({ key: 'vl:' + v.id, cat: 'Site and drawings', pri: HA.days(v.date) < -2 ? 1 : 2, pid: v.pid, owner: v.who, what: `No report for the site visit on ${HA.fd(v.date)}`, why: `${v.purpose} at ${p ? p.name : 'site'}. Was it done? What was seen?`, who: `${HA.pname(v.who)} was going`, action: 'Record what happened at site', urgency: `${-HA.days(v.date)} day${HA.days(v.date) < -1 ? 's' : ''} ago`, btns: [['vlog', 'Record visit', v.id], ['assign', 'Assign']] });
     });
     if (HA.can('finance')) D.feestages.forEach(f => {
       if (HA.feeStatus(f) !== 'Claimable') return; const p = HA.proj(f.pid); if (!p) return;

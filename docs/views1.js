@@ -9,9 +9,9 @@
 
   // ---------- charts ----------
   HA.ch = {
-    bars: (rows, f = x => x, max) => { const m = max || Math.max(1, ...rows.map(r => r[1])); return rows.length ? `<div class="bars">${rows.map((r, i) => `<div class="br"><span>${esc(r[0])}</span><div class="tr"><i style="width:${r[1] / m * 100}%;background:${r[2] || PAL[0]}"></i></div><span>${f(r[1])}</span></div>`).join('')}</div>` : '<p class="empty">No data yet.</p>'; },
+    bars: (rows, f = x => x, max) => { const m = max || Math.max(1, ...rows.map(r => r[1])); return rows.length ? `<div class="bars">${rows.map((r, i) => `<div class="br"><span>${esc(r[0])}</span><div class="tr"><i style="width:${r[1] / m * 100}%;background:${HA.col(r[2], PAL[0])}"></i></div><span>${f(r[1])}</span></div>`).join('')}</div>` : '<p class="empty">No data yet.</p>'; },
     cols: (rows, f = x => x, two) => { const m = Math.max(1, ...rows.map(r => Math.max(r[1], two ? r[2] : 0))); return `<div class="cols">${rows.map(r => `<div class="c" title="${esc(r[0])}: ${esc(f(r[1]))}${esc(two ? ' / ' + f(r[2]) : '')}">${two ? `<div class="pair"><i style="height:${r[1] / m * 100}%"></i><i class="e" style="height:${r[2] / m * 100}%"></i></div>` : `<i style="height:${r[1] / m * 100}%"></i>`}<small>${esc(r[0])}</small></div>`).join('')}</div>`; },
-    donut: (rows, center) => { const tot = rows.reduce((a, r) => a + r[1], 0) || 1; let acc = 0; const seg = rows.map((r, i) => { const a = acc / tot * 360, b = (acc += r[1]) / tot * 360; return `${r[2] || PAL[i]} ${a}deg ${b}deg`; }).join(','); return `<div class="donut"><div class="d" style="background:conic-gradient(${seg || 'var(--stone) 0 360deg'})"><b>${center ?? tot}</b></div><div class="legend">${rows.map((r, i) => `<div><i style="background:${r[2] || PAL[i]}"></i>${esc(r[0])} · ${r[1]}</div>`).join('')}</div></div>`; }
+    donut: (rows, center) => { const tot = rows.reduce((a, r) => a + r[1], 0) || 1; let acc = 0; const seg = rows.map((r, i) => { const a = acc / tot * 360, b = (acc += r[1]) / tot * 360; return `${r[2] || PAL[i]} ${a}deg ${b}deg`; }).join(','); return `<div class="donut"><div class="d" style="background:conic-gradient(${seg || 'var(--stone) 0 360deg'})"><b>${center ?? tot}</b></div><div class="legend">${rows.map((r, i) => `<div><i style="background:${HA.col(r[2], PAL[i])}"></i>${esc(r[0])} · ${r[1]}</div>`).join('')}</div></div>`; }
   };
   HA.months = n => { const out = [], t = new Date(); for (let i = n - 1; i >= 0; i--) { const d = new Date(t.getFullYear(), t.getMonth() - i, 1); out.push([d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), d.toLocaleDateString('en-IN', { month: 'short' })]); } return out; };
   HA.monthly = () => { const D = db(); return HA.months(12).map(([k, l]) => { let inc = 0; D.invoices.forEach(i => { const t = HA.invT(i); (i.payments || []).forEach(p => { if (p.d.startsWith(k)) inc += p.amt * (t.total ? t.sub / t.total : 1); }); }); const exp = D.expenses.filter(e => e.date.startsWith(k)).reduce((a, e) => a + e.amt, 0); return [l, Math.round(inc), exp, k]; }); };
@@ -33,7 +33,7 @@
     const mon = HA.monthly();
     const years = [...new Set(P.filter(p => p.stage === 'Completed').map(p => p.end.slice(0, 4)))].sort();
     const outBy = {}; D.invoices.forEach((inv, i) => { if (inv.sent && T[i].due > 0) outBy[inv.cid] = (outBy[inv.cid] || 0) + T[i].due; });
-    const wl = D.team.map(m => [m.name.split(' ')[0], D.tasks.filter(t => t.who === m.id && t.status !== 'Done' && !t.archived).length, m.color]).filter(r => r[1]).sort((a, b) => b[1] - a[1]);
+    const wl = D.team.map(m => [m.name.split(' ')[0], D.tasks.filter(t => t.who === m.id && t.status !== 'Done' && !t.archived).length, m.color && HA.col(m.color)]).filter(r => r[1]).sort((a, b) => b[1] - a[1]);
     const up = [];
     D.appts.filter(a => a.status === 'Scheduled' && HA.days(a.date) >= 0 && HA.days(a.date) <= 14).forEach(a => up.push([a.date, a.time, a.type, a.title + (a.pid ? ' · ' + HA.prname(a.pid) : ''), 'appt:' + a.id]));
     D.milestones.filter(m => !m.done && HA.days(m.due) >= 0 && HA.days(m.due) <= 21).forEach(m => up.push([m.due, '', 'Milestone', m.name + ' · ' + HA.prname(m.pid), 'proj:' + m.pid]));
@@ -214,7 +214,7 @@
       <div class="card" style="margin-bottom:18px"><div class="mbar"><i style="width:${fin.fee ? fin.received / fin.fee * 100 : 0}%;background:var(--sage)"></i><i style="width:${fin.fee ? Math.max(0, fin.invoiced - fin.received) / fin.fee * 100 : 0}%;background:var(--clay)"></i></div><div class="lg" style="margin-top:8px"><span><i style="background:var(--sage)"></i>Received</span><span><i style="background:var(--clay)"></i>Invoiced, unpaid</span><span><i style="background:var(--stone)"></i>Still to invoice ${HA.cr(fin.toInvoice)}</span></div></div>
       <div class="grid g2"><div class="card"><h2>Payment milestones <button data-a="winv" data-id="${esc(id)}">+ Invoice</button></h2>${HA.invTable(invs)}</div><div class="card"><h2>Expenses <button data-a="wexp" data-id="${esc(id)}">+ Expense</button></h2><ul class="list">${ex.map(e => `<li><button class="lk" data-a="exp" data-id="${esc(e.id)}">${esc(e.cat)}<small> · ${esc(e.note)}</small></button><small>${HA.inr(e.amt)} · ${HA.fd(e.date)}</small></li>`).join('') || '<li class="empty">No expenses.</li>'}</ul></div></div>`;
     } else if (HA.WS && HA.WS[tab] && (tab !== 'fees' || HA.can('finance'))) {
-      body = HA.WS[tab](p);
+      body = HA.safe('project tab ' + tab, () => HA.WS[tab](p));
     } else {
       body = `<div class="card">${HA.feed(D.activity.filter(a => a.pid === id))}</div>`;
     }
