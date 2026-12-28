@@ -23,9 +23,9 @@
     baseRender();
     const h = location.hash.slice(1) || 'overview', mod = h.startsWith('p-') ? 'projects' : h, main = $('main');
     const head = main.querySelector('.ph > div:first-child');
-    if (head && !head.querySelector('.eyebrow')) head.insertAdjacentHTML('afterbegin', `<span class="eyebrow">${esc(EB[mod] || '')}</span>`);
+    if (head && !head.querySelector('.eyebrow')) head.insertAdjacentHTML('afterbegin', `<span class="eyebrow">${esc(HA.own(EB, mod) || '')}</span>`);
     const NAMES = { actions: 'Action Centre', overview: 'Command centre', crm: 'CRM', projects: 'Projects', calendar: 'Calendar', tasks: 'Tasks', marketing: 'Marketing', finance: 'Finance', documents: 'Documents', reports: 'Reports', team: 'Team', settings: 'Settings' };
-    document.title = (h.startsWith('p-') ? (HA.prname(h.slice(2)) || 'Project') : NAMES[mod] || 'Studio OS') + ' · Haarsha Studio OS';
+    document.title = (h.startsWith('p-') ? (HA.prname(h.slice(2)) || 'Project') : HA.own(NAMES, mod) || 'Studio OS') + ' · Haarsha Studio OS';
     if (entering) { main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter'); entering = false; }
   };
   addEventListener('hashchange', () => { entering = true; const lb = $('loadbar'); lb.classList.remove('go'); void lb.offsetWidth; lb.classList.add('go'); }, true);
@@ -74,12 +74,12 @@
     // attention
     const top = I.slice(0, 3), more = I.slice(3, 7);
     const attn = `<section class="s-attn"><div class="shead"><div><span class="eyebrow">Requires your decision</span><h2>${top.length ? (top.length === 3 ? 'Three things to settle first' : top.length === 2 ? 'Two things to settle first' : 'One thing to settle first') : 'Nothing is waiting on you'}</h2></div><a href="#actions">Action Centre · ${I.length}</a></div>
-      <div class="att">${top.map((it, n) => `<article class="p${it.pri}"><div class="n">${n + 1}</div><div><div class="meta"><span class="pri">${PRIL[it.pri]}</span><span>${esc(it.cat)}</span><span>${esc(it.urgency)}</span></div><h3>${esc(it.what)}</h3><p>${esc(it.why)}</p><div class="who"><b>${esc(it.who)}</b>${it.asg ? ` · assigned to ${esc(HA.pname(it.asg.who))}` : ''} · next: ${esc(it.action.toLowerCase())}</div>
+      <div class="att">${top.map((it, n) => `<article class="p${it.pri}"><div class="n">${n + 1}</div><div><div class="meta"><span class="pri">${HA.own(PRIL, it.pri)}</span><span>${esc(it.cat)}</span><span>${esc(it.urgency)}</span></div><h3>${esc(it.what)}</h3><p>${esc(it.why)}</p><div class="who"><b>${esc(it.who)}</b>${it.asg ? ` · assigned to ${esc(HA.pname(it.asg.who))}` : ''} · next: ${esc(it.action.toLowerCase())}</div>
       <div class="acts">${it.btns.map(([a, l, id], j) => `<button class="${j ? 'tl' : 'btn s'}" data-a="ac_${esc(a)}" data-key="${esc(it.key)}" data-id="${esc(id || '')}" data-pid="${esc(it.pid || '')}">${a === 'assign' && it.asg ? 'Reassign' : esc(l)}</button>`).join('')}${it.pid ? `<a class="tl" href="#p-${esc(it.pid)}" style="display:inline-flex;align-items:center">Open project</a>` : ''}</div></div></article>`).join('') || '<p class="empty">The Action Centre is clear.</p>'}</div>
-      ${more.length ? `<div class="attmore">${more.map(it => `<a href="#actions"><span class="pri p${it.pri}">${PRIL[it.pri]}</span><span>${esc(it.what)}</span><small>${esc(it.cat)}</small></a>`).join('')}</div>` : ''}</section>`;
+      ${more.length ? `<div class="attmore">${more.map(it => `<a href="#actions"><span class="pri p${it.pri}">${HA.own(PRIL, it.pri)}</span><span>${esc(it.what)}</span><small>${esc(it.cat)}</small></a>`).join('')}</div>` : ''}</section>`;
 
     // featured project
-    const FP = [...D.projects.filter(p => HA.photos && HA.photos(p.id).length), ...act.slice().sort((a, b) => (b.fee || 0) - (a.fee || 0))], fi = ((HA.ui.cc.feat || 0) % Math.max(1, FP.length) + FP.length) % Math.max(1, FP.length), fp = FP[fi];
+    const FP = [...D.projects.filter(p => HA.photos && HA.photos(p.id).length), ...act.slice().sort((a, b) => (b.fee || 0) - (a.fee || 0))], fi = ((HA.ui.cc.feat || 0) % Math.max(1, FP.length) + FP.length) % Math.max(1, FP.length), fp = HA.own(FP, fi);
     let feat = '';
     if (fp) { const h = HA.health(fp), pr = HA.progress(fp), nm = D.milestones.filter(m => m.pid === fp.id && !m.done).sort((a, b) => a.due.localeCompare(b.due))[0];
       const ph = HA.photos ? HA.photos(fp.id) : [];
@@ -95,7 +95,7 @@
     // schedule
     const R = HA.ui.cc.range, A = HA.agenda(R);
     const sched = `<section class="s-sched"><div class="shead"><div><span class="eyebrow">Schedule</span><h2>${R === 'today' ? 'Today' : 'This week'}</h2></div><span class="seg mini"><button data-a="ccrange" data-id="today" aria-pressed="${R === 'today'}">Today</button><button data-a="ccrange" data-id="week" aria-pressed="${R === 'week'}">Week</button></span></div>
-      <div class="sched">${A.map((x, i) => `${R !== 'today' && (i === 0 || A[i - 1].d !== x.d) ? `<div class="sday">${HA.days(x.d) === 0 ? 'Today' : HA.days(x.d) === 1 ? 'Tomorrow' : HA.pd(x.d).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}</div>` : ''}${x.ref === 'act' ? '<a class="sitem" href="#actions">' : `<button class="sitem" data-a="openref" data-ref="${esc(x.ref)}">`}<span class="t ${x.t ? '' : 'na'}">${esc(x.t || 'Due')}</span><span><b>${esc(x.title)}</b><small><i class="kd" style="background:${KC[x.k]}"></i>${esc(x.k)}${x.sub ? ' · ' + esc(x.sub) : ''}</small></span>${x.ref === 'act' ? '</a>' : '</button>'}`).join('') || '<p class="empty">A clear day.</p>'}</div></section>`;
+      <div class="sched">${A.map((x, i) => `${R !== 'today' && (i === 0 || A[i - 1].d !== x.d) ? `<div class="sday">${HA.days(x.d) === 0 ? 'Today' : HA.days(x.d) === 1 ? 'Tomorrow' : HA.pd(x.d).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}</div>` : ''}${x.ref === 'act' ? '<a class="sitem" href="#actions">' : `<button class="sitem" data-a="openref" data-ref="${esc(x.ref)}">`}<span class="t ${x.t ? '' : 'na'}">${esc(x.t || 'Due')}</span><span><b>${esc(x.title)}</b><small><i class="kd" style="background:${HA.own(KC, x.k)}"></i>${esc(x.k)}${x.sub ? ' · ' + esc(x.sub) : ''}</small></span>${x.ref === 'act' ? '</a>' : '</button>'}`).join('') || '<p class="empty">A clear day.</p>'}</div></section>`;
 
     // finance
     let finS = '';

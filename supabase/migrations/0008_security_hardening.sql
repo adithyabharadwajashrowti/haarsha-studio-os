@@ -169,10 +169,27 @@ grant execute on function public.on_project_team(text), public.can_read_doc_file
 revoke execute on function public.members_audit(), public.docs_access_guard(), public.projects_fee_split(), public.records_stamp(),
   public.project_team_guard(), public.pc_report_limits() from public, anon, authenticated;
 
+-- 10. Every function that names a search path puts the session's temporary schema last. Postgres otherwise looks
+--     there FIRST for tables, so a temporary table called "records" could stand in for the real one inside a
+--     SECURITY DEFINER function. (The API gives no way to create one today; this closes it for good.)
+do $$ declare f record; begin
+  for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and (p.prosecdef or exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')
+                                           or p.proname = 'safe_file_name')
+  loop execute format('alter function %s set search_path = public, pg_temp', f.sig); end loop;
+end $$;
+
+-- 11. AI analysis jobs: Site Inspectors see only the jobs they started (before: every member saw every job).
+drop policy if exists si_jobs_read on public.si_jobs;
+create policy si_jobs_read on public.si_jobs for select to authenticated
+  using (public.my_role() is not null and (public.my_role() <> 'Site Inspector' or by_email = public.my_email()));
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- UNDO (run in the SQL editor to return to 0007):
 -- alter table public.records drop constraint if exists records_collection_known, drop constraint if exists records_id_safe, drop constraint if exists records_size_cap, drop constraint if exists records_meta_known, drop constraint if exists records_id_not_reserved;
 -- drop trigger if exists project_team_guard on public.records; drop trigger if exists members_guard on public.members;
 -- drop trigger if exists enquiry_limits on public.enquiries; drop trigger if exists pc_report_limits on public.records;
 -- update storage.buckets set allowed_mime_types = null where id = 'studio-docs';
+-- drop policy if exists si_jobs_read on public.si_jobs; create policy si_jobs_read on public.si_jobs for select to authenticated using (public.my_role() is not null);
+-- (section 10's search_path change needs no undo: it only adds pg_temp at the end)
 -- then re-run the can_read / can_write definitions, the records_delete / records_update policies and the three storage policies from 0006 / 0005.

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Break-in tests on a local copy with 0008 applied. Users: 1 principal, 2 junior, 3 accounts, 4 inspector (tm-i), 6 senior, 7 admin, 8 marketing, 9 drafting.
-source /tmp/pgt/roles7.sh
+SBDB=${SBDB:-sbt7}; source "$(dirname "$0")/db_roles_helper.sh"
 t() { local name="$1" expect="$2"; shift 2; local out; out=$(as "$@" 2>&1); if echo "$out" | grep -qE -- "$expect"; then echo "PASS  $name"; else echo "FAIL  $name  => got: ${out:0:180}"; fi; }
-own() { su postgres -c "psql -d sbt7 -Atq" <<<"$1" 2>&1 | tr '\n' ' '; }
+own() { su postgres -c "psql -d ${SBDB} -Atq" <<<"$1" 2>&1 | tr '\n' ' '; }
 # --- cross-role reads
 t "junior cannot read invoices"        "^0" 2 "select count(*) from public.records where collection='invoices';"
 t "junior cannot read expenses"        "^0" 2 "select count(*) from public.records where collection='expenses';"

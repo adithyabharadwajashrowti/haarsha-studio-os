@@ -25,7 +25,7 @@
     if (t.closest('#mobnav')) { $('side').classList.toggle('open'); return; }
     const nk = t.closest('[data-nk]'); if (nk) { const D = HA.db(); if (!D.read.includes(nk.dataset.nk)) D.read.push(nk.dataset.nk); HA.save(); hideMenus(); HA.shell(); return; }
     const q = t.closest('[data-q]'); if (q) { hideMenus(); HA.quick(q.dataset.q); return; }
-    const sr = t.closest('[data-sr]'); if (sr) { hideMenus(); $('gsearch').value = ''; const [k, id] = sr.dataset.sr.split(':'); HA.safe('open ' + k, () => HA.A[{ contact: 'contact', task: 'task', doc: 'doc', appt: 'appt', inv: 'inv' }[k]]?.({ dataset: { id } }), null); return; }
+    const sr = t.closest('[data-sr]'); if (sr) { hideMenus(); $('gsearch').value = ''; const [k, id] = sr.dataset.sr.split(':'); HA.safe('open ' + k, () => HA.own(HA.A, { contact: 'contact', task: 'task', doc: 'doc', appt: 'appt', inv: 'inv' }[k])?.({ dataset: { id } }), null); return; }
     if (!t.closest('.qc') && !t.closest('.search')) hideMenus();
     if (t.matches('.ov[data-a="ovclose"]')) { HA.close(); return; }
     if (t.closest('.side') && t.closest('a')) $('side').classList.remove('open');
@@ -35,12 +35,12 @@
     if (name === 'close') { if (a.tagName !== 'A') e.preventDefault(); HA.close(); return; }
     if (name === 'readall') { const D = HA.db(); HA.notifs().forEach(n => { if (!D.read.includes(n.k)) D.read.push(n.k); }); HA.save(); notifPanel(); HA.shell(); return; }
     if (name === 'ovclose') return;
-    if (a.type === 'checkbox') { HA.safe('action ' + name, () => HA.A[name]?.(a), null); return; }
-    if (HA.A[name]) { e.preventDefault(); HA.safe('action ' + name, () => HA.A[name](a), null); }
+    if (a.type === 'checkbox') { HA.safe('action ' + name, () => HA.own(HA.A, name)?.(a), null); return; }
+    if (HA.own(HA.A, name)) { e.preventDefault(); HA.safe('action ' + name, () => HA.own(HA.A, name)(a), null); }
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { if ($('layer').innerHTML) HA.close(); hideMenus(); $('side').classList.remove('open'); }
-    if (e.key === 'Enter' && e.target.matches('[tabindex="0"][data-a]')) { e.preventDefault(); HA.safe('action ' + e.target.dataset.a, () => HA.A[e.target.dataset.a]?.(e.target), null); }
+    if (e.key === 'Enter' && e.target.matches('[tabindex="0"][data-a]')) { e.preventDefault(); HA.safe('action ' + e.target.dataset.a, () => HA.own(HA.A, e.target.dataset.a)?.(e.target), null); }
     if (e.key === '/' && !e.target.matches('input,textarea,select')) { e.preventDefault(); $('gsearch').focus(); }
     if (e.key === 'Enter' && e.target.id === 'gsearch') { const f = $('sres').querySelector('a,button'); f?.click(); }
   });

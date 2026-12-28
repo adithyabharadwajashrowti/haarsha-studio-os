@@ -62,4 +62,21 @@ echo refuse-day > $W/mode; printf '{"first":"09:00","last":"18:00","sent":false,
 timeout 120 pwsh -NoProfile -File $W/agent.ps1 -ConfigPath $W/cfg.json -DataDir $W/data -Simulate -Ticks 8 >$W/out.txt 2>&1
 grep -q '"sentAt": *"refused"' $W/data/day-$Y.json && ok "a day the database refuses is not retried for ever" || no "refused day $(cat $W/data/day-$Y.json)"
 
+# pass 4: no token in the config-error note, old outbox.log removed, test switches refused in the installed folder
+NOTE=$(pwsh -NoProfile -Command '[IO.Path]::GetTempPath()')/StudioOS-pc-agent-config-error.txt
+printf '{"deviceToken":"%s", broken' "$TOK" > $W/cfg.json; rm -f "$NOTE"; rc=$(run 4)
+[ "$rc" = 2 ] && [ -f "$NOTE" ] && ! grep -q "$TOK" "$NOTE" && ok "corrupt settings: the error note never quotes the device token" || no "token in note rc=$rc $(cat "$NOTE" 2>/dev/null)"
+cfg "$GOOD"; rm -rf $W/data; mkdir -p $W/data; echo '{"p_token":"'$TOK'"}' > $W/data/outbox.log
+timeout 120 pwsh -NoProfile -File $W/agent.ps1 -ConfigPath $W/cfg.json -DataDir $W/data -Simulate -Ticks 2 >/dev/null 2>&1
+[ ! -f $W/data/outbox.log ] && ok "a leftover outbox.log from version 1.0 (which could hold the token) is deleted" || no "outbox.log kept"
+INST=$(pwsh -NoProfile -Command "[Environment]::GetFolderPath('CommonApplicationData')")/StudioOS/pc-agent
+mkdir -p "$INST" && cp $W/agent.ps1 "$INST/agent.ps1"
+timeout 60 pwsh -NoProfile -File "$INST/agent.ps1" -Simulate -Ticks 2 >/dev/null 2>&1; rc=$?
+rm -rf "$(dirname "$INST")"
+[ "$rc" = 3 ] && ok "the installed copy refuses the test switches (-Simulate, -Ticks)" || no "installed copy rc=$rc"
+grep -q -- '-File `"$dest\\agent.ps1`"' pc-agent/install.ps1 && ! grep -qiE 'Argument .*(Simulate|Ticks|DataDir|ConfigPath)' pc-agent/install.ps1 && ok "the startup task the installer creates passes no test switches" || no "task arguments"
+! grep -qE "^param\(\[string\]\\\$Token" pc-agent/install.ps1 && ! grep -q -- '-Token' pc-agent/install.ps1 && ok "the installer takes no token on its command line" || no "installer token param"
+grep -q 'GetFolderPath(.CommonApplicationData.)' pc-agent/install.ps1 && ! grep -q 'env:ProgramData' pc-agent/install.ps1 pc-agent/uninstall.ps1 pc-agent/check.ps1 && ok "install, check and uninstall use Windows' own ProgramData path, not the environment variable" || no "ProgramData path"
+grep -qE '^"%SystemRoot%\\System32\\WindowsPowerShell' pc-agent/install.cmd pc-agent/check.cmd pc-agent/uninstall.cmd && [ $(cat pc-agent/*.cmd | grep -c '^powershell ') = 0 ] && ok "the .cmd launchers name PowerShell by full path (no copy in the folder can be picked up)" || no "cmd paths"
+
 echo "$PASS passed, $FAIL failed"; [ $FAIL = 0 ]

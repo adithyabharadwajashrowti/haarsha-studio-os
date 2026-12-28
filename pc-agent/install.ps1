@@ -2,7 +2,8 @@
   Installs the Studio OS PC agent on this office PC. Run install.cmd (it asks for administrator rights).
   You need: this PC's device token, from Studio OS -> Office PCs -> Add a PC.
 #>
-param([string]$Token = '')
+# The device token is only ever typed (or pasted) at the prompt, never passed on the command line.
+$Token = ''
 $ErrorActionPreference = 'Stop'
 trap { Write-Host ''; Write-Host ('Install failed: ' + $_.Exception.Message) -ForegroundColor Red; Write-Host 'Take a photo of this screen and send it to Adithya.'; Read-Host 'Press Enter to close'; exit 1 }
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -11,7 +12,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
   # the token is asked for again after elevation, never passed on the command line (visible to other programs, and quotes could change the command)
-  Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+  Start-Process (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
   exit
 }
 
@@ -44,8 +45,18 @@ try {
   Write-Host 'Studio database reachable.' -ForegroundColor Green
 } catch { Write-Warning "Could not reach the studio database right now ($($_.Exception.Message)). Installing anyway; the agent keeps the data and sends it when the connection is back." }
 
-$dest = Join-Path $env:ProgramData 'StudioOS\pc-agent'
-New-Item -ItemType Directory -Force -Path $dest | Out-Null
+# Windows' own ProgramData location, not the %ProgramData% variable (a user's environment could point that at their own folder)
+$common = [Environment]::GetFolderPath('CommonApplicationData')
+$top = Join-Path $common 'StudioOS'; $dest = Join-Path $top 'pc-agent'
+$admins = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
+foreach ($d in @($top, $dest)) {
+  if (Test-Path -LiteralPath $d) {
+    $it = Get-Item -LiteralPath $d -Force
+    # a folder someone made in advance, or a link to somewhere else, is not trusted: Users may create folders in ProgramData
+    if ($it.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$d is a link to another folder. Delete it (as an administrator) and run install.cmd again." }
+  } else { New-Item -ItemType Directory -Path $d | Out-Null }
+  $o = Get-Acl -LiteralPath $d; $o.SetOwner($admins); Set-Acl -LiteralPath $d -AclObject $o
+}
 # Only administrators and Windows itself may change these files; everyone else can only read and run them.
 # Every user's sign-in runs agent.ps1, so if a normal user could edit it they could run code as the next person to sign in.
 $acl = New-Object System.Security.AccessControl.DirectorySecurity
@@ -56,8 +67,12 @@ foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {   # SYSTEM, Administrators
   $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($sid)), 'FullControl', $inherit, $none, 'Allow')))
 }
 $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')), 'ReadAndExecute', $inherit, $none, 'Allow')))   # Users
-Set-Acl -Path $dest -AclObject $acl
-foreach ($old in Get-ChildItem -Path $dest -Force) { Remove-Item -Force -Recurse $old.FullName }   # nothing left from an earlier install or a user
+$acl.SetOwner($admins)
+Set-Acl -LiteralPath $top -AclObject $acl
+Set-Acl -LiteralPath $dest -AclObject $acl
+foreach ($old in Get-ChildItem -LiteralPath $dest -Force) {   # nothing left from an earlier install or a user; links are removed, never followed
+  if ($old.Attributes -band [IO.FileAttributes]::ReparsePoint) { $old.Delete() } else { Remove-Item -LiteralPath $old.FullName -Force -Recurse }
+}
 Copy-Item -Force (Join-Path $Here 'agent.ps1') $dest
 Unblock-File (Join-Path $dest 'agent.ps1') -ErrorAction SilentlyContinue
 $cfg = [ordered]@{ supabaseUrl = "$($studio.supabaseUrl)".TrimEnd('/'); supabaseAnonKey = "$($studio.supabaseAnonKey)"; deviceToken = $Token; intervalSeconds = 10; idleMinutes = 5; uploadMinutes = 5 }
@@ -66,7 +81,9 @@ Get-ChildItem -Path $dest -Force | ForEach-Object { $a = Get-Acl $_.FullName; $a
 
 # start for every user who signs in to this PC, hidden, with normal (not admin) rights
 $taskName = 'Studio OS PC agent'
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dest\agent.ps1`""
+# full path to Windows PowerShell, and no test switches: the task always runs the agent exactly as installed
+$ps = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+$action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dest\agent.ps1`""
 $trigger = New-ScheduledTaskTrigger -AtLogOn
 # the built-in Users group, by its fixed ID, with its name as a fallback
 try { $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited }

@@ -2,7 +2,7 @@
 $ok = $true
 function Line($good, $text) { if ($good) { Write-Host "  OK    $text" -ForegroundColor Green } else { Write-Host "  CHECK $text" -ForegroundColor Yellow; $script:ok = $false } }
 Write-Host ''; Write-Host 'Studio OS PC agent: check' -ForegroundColor Cyan; Write-Host ''
-$dest = Join-Path $env:ProgramData 'StudioOS\pc-agent'
+$dest = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'StudioOS\pc-agent'
 $cfgFile = Join-Path $dest 'agent.config.json'
 Line (Test-Path (Join-Path $dest 'agent.ps1')) "Installed in $dest"
 $cfg = $null; if (Test-Path $cfgFile) { try { $cfg = Get-Content -Raw $cfgFile | ConvertFrom-Json } catch { $cfg = $null } }
@@ -19,7 +19,7 @@ if ($cfg -and $cfg.supabaseUrl) {
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 -Uri ($cfg.supabaseUrl.TrimEnd('/') + '/rest/v1/') -Headers @{ apikey = $cfg.supabaseAnonKey }; Line $true 'Can reach the studio database' }
   catch { Line $false "Cannot reach the studio database: $($_.Exception.Message)" }
 }
-$data = Join-Path $env:LOCALAPPDATA 'StudioOS\pc-agent'
+$data = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'StudioOS\pc-agent'
 $today = Join-Path $data ("day-{0}.json" -f (Get-Date -Format 'yyyy-MM-dd'))
 Write-Host ''
 if (Test-Path $today) {

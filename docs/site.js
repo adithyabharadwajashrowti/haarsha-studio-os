@@ -41,7 +41,7 @@
     const pend = X.finds.filter(f => reviewState(f) === 'pending').length;
     const nav = `<div class="sinav" role="tablist" aria-label="Site Intelligence">${SUBS.map(([k, l]) => `<button role="tab" aria-selected="${u.sub === k}" data-a="sisub" data-p="${esc(p.id)}" data-id="${esc(k)}">${l}${k === 'find' && pend ? ` <span class="nb">${pend}</span>` : ''}</button>`).join('')}</div>`;
     const sample = [...X.insps, ...X.evs, ...X.finds].some(isSample) ? `<p class="sisample">Sample data: the past inspections, evidence pictures and AI findings on this project are simulated for the demo. Everything else on this tab works for real.</p>` : '';
-    const body = ({ ov: ovTab, rooms: roomsTab, work: workTab, insp: inspTab, find: findTab, ev: evTab, draw: drawTab, mat: matTab, rep: repTab })[u.sub] || ovTab;
+    const body = HA.own({ ov: ovTab, rooms: roomsTab, work: workTab, insp: inspTab, find: findTab, ev: evTab, draw: drawTab, mat: matTab, rep: repTab }, u.sub) || ovTab;
     return `<div class="si">${nav}${sample}${body(p, X, u)}</div>`;
   };
   HA.A.sisub = el => { ui(el.dataset.p).sub = el.dataset.id; HA.render(); };
@@ -224,7 +224,7 @@
       try { ({ data, error } = await HA.sb.from('si_jobs').select('status,error').eq('id', job).maybeSingle()); } catch (e) { error = e; }
       t = setTimeout(tick, error ? 8000 : 4000);
       if (error) return;
-      const el = HA.$('sijob'); if (el) el.textContent = data ? ({ queued: 'AI analysis queued…', running: 'AI is reading the evidence…', done: 'AI analysis finished.', failed: 'AI analysis failed: ' + String(data.error || '').slice(0, 200) })[data.status] || '' : '';
+      const el = HA.$('sijob'); if (el) el.textContent = data ? HA.own({ queued: 'AI analysis queued…', running: 'AI is reading the evidence…', done: 'AI analysis finished.', failed: 'AI analysis failed: ' + String(data.error || '').slice(0, 200) }, data.status) || '' : '';
       if (!data || data.status === 'done' || data.status === 'failed') { clearInterval(t); const i = insp(inspId); if (i) delete i._job; if (data?.status === 'done') HA.toast('AI findings are ready to review'); if (data?.status === 'failed') HA.toast('AI analysis failed: ' + (data.error || '')); }
     };
     t = setTimeout(tick, 4000);
@@ -425,7 +425,7 @@
     const allRooms = D.sirooms.filter(r => r.pid === p.id), notIns = allRooms.filter(r => !rooms.includes(r.id));
     const C = insps.flatMap(i => i.checkpoints || []);
     const src = {}; for (const e of E) for (const path of [frameAt(e, e.frames?.[1]?.t)].concat((F.flatMap(f => f.evidence || []).filter(x => x.ev === e.id).map(x => frameAt(e, x.t))))) if (path && !src[path]) src[path] = await SI.url(path);
-    const img = (ev, t) => { const e = E.find(x => x.id === ev); if (!e) return ''; const pth = frameAt(e, t); return src[pth] ? `<figure><img src="${esc(src[pth])}"><figcaption>${esc(rname(e.room))}${e.kind === 'video' ? ' · ' + Math.round(t || 0) + ' s' : ''}</figcaption></figure>` : ''; };
+    const img = (ev, t) => { const e = E.find(x => x.id === ev); if (!e) return ''; const pth = frameAt(e, t); return HA.safeUrl(src[pth]) ? `<figure><img src="${esc(HA.safeUrl(src[pth]))}"><figcaption>${esc(rname(e.room))}${e.kind === 'video' ? ' · ' + Math.round(t || 0) + ' s' : ''}</figcaption></figure>` : ''; };
     const grp = s => F.filter(f => effStatus(f) === s);
     const sec = (n, h, body) => `<section><h2>${n}. ${h}</h2>${body}</section>`;
     const fl = (L, none) => L.length ? L.map(f => { const t = task(f.task); return `<div class="f"><div class="fh"><b>${esc(t?.name || SI.KIND[f.kind])}</b> · ${esc(rname(f.room))} <span class="tag" data-s="${esc(effStatus(f))}">${esc(effStatus(f))}</span> <span class="tag">${f.conf != null ? Math.round(f.conf * 100) + '% confidence' : ''}</span> <span class="tag ${reviewState(f)}">${reviewState(f) === 'pending' ? 'AI, not reviewed' : reviewState(f) === 'corrected' ? 'Corrected by ' + esc(HA.first(f.review.by)) : 'Approved by ' + esc(HA.first(f.review.by))}</span></div><p><i>Observed:</i> ${esc(f.obs)}<br><i>Expected:</i> ${esc(f.exp || t?.criteria || '')}<br><i>Conclusion:</i> ${esc(f.inference || '')}${f.uncertain ? `<br><i>Not certain:</i> ${esc(f.uncertain)}` : ''}${f.action ? `<br><i>Action:</i> ${esc(f.action)}` : ''}${t?.contractor ? `<br><i>Contractor:</i> ${esc(t.contractor)}` : ''}</p><div class="imgs">${(f.evidence || []).slice(0, 3).map(x => img(x.ev, x.t)).join('')}</div></div>`; }).join('') : `<p class="muted">${none}</p>`;

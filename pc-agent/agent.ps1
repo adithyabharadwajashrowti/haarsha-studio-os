@@ -25,8 +25,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '1.1.0'
+$AgentVersion = '1.2.0'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
+# The test switches only work on a copy outside the installed folder: the installed agent always runs as installed.
+$Installed = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'StudioOS\pc-agent'
+if ($Here -and $Installed -and ($Here.TrimEnd('\') -ieq $Installed.TrimEnd('\')) -and ($Simulate -or $Ticks -or $ConfigPath -or $DataDir)) { exit 3 }
 if (-not $ConfigPath) { $ConfigPath = Join-Path $Here 'agent.config.json' }
 function Exit-Config([string]$why) {
   # no data folder yet: write next to the Windows event-free fallback log, then stop without retry storms
@@ -34,7 +37,10 @@ function Exit-Config([string]$why) {
   exit 2
 }
 $Cfg = $null
-try { $Cfg = Get-Content -Raw -Path $ConfigPath -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { Exit-Config "Could not read $ConfigPath : $($_.Exception.Message)" }
+# the reason is logged without the parser's message, which can quote part of the file (and so the device token)
+try { $raw = Get-Content -Raw -Path $ConfigPath -ErrorAction Stop } catch { Exit-Config "Could not open the settings file ($ConfigPath)." }
+try { $Cfg = $raw | ConvertFrom-Json -ErrorAction Stop } catch { Exit-Config "The settings file ($ConfigPath) is not valid JSON. Run install.cmd again." }
+$raw = $null
 if ($null -eq $Cfg -or $Cfg -isnot [pscustomobject]) { Exit-Config "$ConfigPath is not a settings object" }
 function Get-Setting($name, $default) { if ($null -ne $Cfg.$name -and "$($Cfg.$name)" -ne '') { return $Cfg.$name } return $default }
 function Get-IntSetting($name, $default, $lo, $hi) { $v = 0; if (-not [int]::TryParse("$(Get-Setting $name $default)", [ref]$v)) { $v = $default }; return [math]::Min($hi, [math]::Max($lo, $v)) }
@@ -52,6 +58,8 @@ if (-not $DataDir) {
 }
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 $LogFile = Join-Path $DataDir 'agent.log'
+# version 1.0 could write the report (device token included) to outbox.log when no address was set: never keep it
+Remove-Item -LiteralPath (Join-Path $DataDir 'outbox.log') -Force -ErrorAction SilentlyContinue
 $IsWin = ($env:OS -eq 'Windows_NT')
 
 function Write-Log([string]$msg) {

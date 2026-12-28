@@ -353,6 +353,12 @@ def read_pc_csv(path, team_ids, rep):
     return {'pcusage': R}
 
 
+FORMULA = re.compile(r'^[\s\u00a0\u3000]*[=+\-@\uff1d\uff0b\uff0d\uff20]|^[\t\r]'); PLAIN_NUMBER = re.compile(r'^-?[\d,]+(\.\d+)?$')
+def csv_cell(v):
+    """Same rule as the dashboard's HA.csv: text a spreadsheet would run as a formula gets a leading apostrophe."""
+    return "'" + v if isinstance(v, str) and FORMULA.match(v) and not PLAIN_NUMBER.match(v) else v
+
+
 def push(rows):
     url, key = os.environ.get('SUPABASE_URL', '').rstrip('/'), os.environ.get('SUPABASE_SERVICE_KEY', '')
     if not url or not key: sys.exit('Set SUPABASE_URL and SUPABASE_SERVICE_KEY to push.')
@@ -452,7 +458,7 @@ def main():
             cols = list(dict.fromkeys(k for d in recs.values() for k in d))
             with open(os.path.join(prev, f'{c}.csv'), 'w', newline='', encoding='utf-8-sig') as f:
                 w = csv.writer(f); w.writerow(cols)
-                for d in recs.values(): w.writerow([json.dumps(d.get(k), ensure_ascii=False) if isinstance(d.get(k), (list, dict)) else d.get(k, '') for k in cols])
+                for d in recs.values(): w.writerow([csv_cell(json.dumps(d.get(k), ensure_ascii=False) if isinstance(d.get(k), (list, dict)) else d.get(k, '')) for k in cols])
         print(f'\nImport {batch}: wrote {len(rows)} records as {n} SQL file(s) to {a.sql}/')
         print('Run 00-preview.sql first (read-only), then records-*.sql and members.sql, then zz-log.sql. Open preview/ to see every record as it will be loaded.')
     if a.push:

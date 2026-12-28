@@ -16,7 +16,7 @@ async def main():
         except Exception as e: print(mode, kind, 'error', str(e)[:120]); continue
         html=await pg.evaluate("window.__rep")
         if not html: print(mode, kind, 'no report written (', await pg.evaluate("document.querySelector('.toast')?.textContent||''"), ')'); continue
-        w=await ctx.new_page(); await w.evaluate("window.__hits={}; window.__x=k=>{window.__hits[k]=1}")
+        w=await ctx.new_page(); await w.evaluate("window.__hits={}; window.__x=k=>{window.__hits[k]=1}; 0")   # the trailing 0: Playwright would otherwise call the function it returns
         await w.set_content(html); await w.wait_for_timeout(800)
         import re as _re
         for m in _re.finditer(r'.{0,120}onerror=.{0,40}', html):

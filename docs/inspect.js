@@ -6,6 +6,7 @@
   const HA = window.HA = window.HA || {}; HA.mode = LIVE ? 'live' : 'demo';
   const $ = id => document.getElementById(id), app = () => $('app');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const own = (o, k) => (o != null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined;   // lookups by record values never reach built-ins
   const load = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.body.appendChild(s); });
   const toast = t => { const el = $('itoast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2800); };
   const stamp = () => new Date(Date.now() + 19800000).toISOString().slice(0, 16);   // Indian time, whatever the phone's time zone
@@ -53,7 +54,7 @@
       const c = await SI.idb.get('icache:' + email).catch(() => null); if (!c) return null;
       Object.keys(D).forEach(k => D[k] = []); clean(Array.isArray(c.rows) ? c.rows : []).forEach(r => D[r.collection].push(r.data));
       const waiting = await SI.idb.outAll().catch(() => []);
-      waiting.filter(i => i.type === 'rec' && D[i.col]).sort((a, b) => a.k.localeCompare(b.k)).forEach(i => { const L = D[i.col], j = L.findIndex(x => x.id === i.id); if (j > -1) L[j] = i.data; else L.push(i.data); });
+      waiting.filter(i => i.type === 'rec' && (!i.by || i.by === email) && Array.isArray(own(D, i.col))).sort((a, b) => a.k.localeCompare(b.k)).forEach(i => { const L = D[i.col], j = L.findIndex(x => x.id === i.id); if (j > -1) L[j] = i.data; else L.push(i.data); });
       S.cachedAt = c.at; return c.me;
     },
     // saves one record. LIVE: through the outbox, so it survives a lost connection
@@ -72,17 +73,26 @@
   // ---------- outbox: uploads and saves in order, retries until they go through ----------
   const Out = {
     busy: false,
-    async add(item) { item.k = Date.now() + '-' + Math.random().toString(36).slice(2, 7); item.tries = 0; await SI.idb.outAdd(item); Out.kick(); },
-    async count() { try { return (await SI.idb.outAll()).length; } catch (e) { return 0; } },
+    // every waiting item belongs to the person who recorded it: only they can send it, and signing out never deletes it
+    mine: it => !it.by || (me && it.by === me.email),
+    async add(item) { item.k = Date.now() + '-' + Math.random().toString(36).slice(2, 7); item.tries = 0; item.by = (me && me.email) || ''; await SI.idb.outAdd(item); Out.kick(); },
+    async count() { try { return (await SI.idb.outAll()).filter(Out.mine).length; } catch (e) { return 0; } },
     async kick() {
       if (!LIVE) return; if (Out.busy) { Out.again = true; return; } Out.busy = true; Out.again = false; netShow();
       try {
         const L = (await SI.idb.outAll()).sort((a, b) => a.k.localeCompare(b.k));
         for (const it of L) {
           if (!navigator.onLine) break;
+          if (!Out.mine(it)) continue;                      // someone else's recording: waits for them to sign in on this phone
+          if (!it.by && me) { it.by = me.email; await SI.idb.outAdd(it); }   // from before items had an owner
           if (it.parked && !Out.force) continue;            // kept on the phone after repeated failures; retried on the next start
           let err = null;
-          if (it.type === 'file') { const { error } = await sb.storage.from('site-evidence').upload(it.path, it.blob, { contentType: it.ctype, upsert: true }); err = error; }
+          if (it.type === 'file') {
+            if (!(it.blob instanceof Blob)) { it.parked = 'The recording is missing on this phone'; await SI.idb.outAdd(it); continue; }
+            // never overwrite: if an earlier try reached storage but its reply was lost, "already exists" means it is there
+            const { error } = await sb.storage.from('site-evidence').upload(it.path, it.blob, { contentType: it.ctype, upsert: false });
+            err = error && !(String(error.statusCode || error.status || '') === '409' || /already exists|duplicate/i.test(error.message || '')) ? error : null;
+          }
           else if (it.type === 'rec') { const { error } = await sb.from('records').upsert({ collection: it.col, id: it.id, data: it.data }, { onConflict: 'collection,id' }); err = error; }
           else if (it.type === 'call') { const { error } = await sb.functions.invoke(it.fn, { body: it.body }); err = error && !/non-2xx/.test(error.message || '') ? error : null; }
           if (err) { console.warn('outbox', err); if (/row-level|permission|not allowed|mime|size|large/i.test(err.message || '') || ++it.tries > 8) { toast('Could not upload yet: ' + err.message + '. It stays on this phone.'); it.parked = err.message || 'failed'; it.tries = 0; await SI.idb.outAdd(it); continue; } await SI.idb.outAdd(it); break; }
@@ -92,11 +102,10 @@
       Out.busy = false; Out.force = false; netShow(); if (S.onOut) S.onOut(); if (Out.again && navigator.onLine) Out.kick();
     }
   };
-  HA._outbox = Out;   // for tests
   try { navigator.storage?.persist?.(); } catch (e) { }
   Out.force = true;   // on each start, try anything that was held back once more
   setInterval(() => Out.kick(), 15000); addEventListener('online', () => { Out.kick(); netShow(); }); addEventListener('offline', netShow);
-  async function netShow() { const all = await SI.idb.outAll().catch(() => []), n = all.length, p = all.filter(i => i.parked).length, el = $('inet'); if (!el) return; el.textContent = S.cachedAt ? `Offline copy from ${new Date(S.cachedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${n ? ' · ' + n + ' waiting' : ''}` : !navigator.onLine ? `Offline${n ? ' · ' + n + ' waiting' : ''}` : p ? `${p} not uploaded · kept on this phone` : n ? `Uploading ${n}…` : LIVE ? 'Saved' : 'Demo'; el.className = 'inet ' + (!navigator.onLine ? 'off' : n ? 'up' : ''); }
+  async function netShow() { const all = (await SI.idb.outAll().catch(() => [])).filter(Out.mine), n = all.length, p = all.filter(i => i.parked).length, el = $('inet'); if (!el) return; el.textContent = S.cachedAt ? `Offline copy from ${new Date(S.cachedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${n ? ' · ' + n + ' waiting' : ''}` : !navigator.onLine ? `Offline${n ? ' · ' + n + ' waiting' : ''}` : p ? `${p} not uploaded · kept on this phone` : n ? `Uploading ${n}…` : LIVE ? 'Saved' : 'Demo'; el.className = 'inet ' + (!navigator.onLine ? 'off' : n ? 'up' : ''); }
 
   // ---------- sign in (same Studio OS login) ----------
   const login = () => new Promise(resolve => {
@@ -118,7 +127,16 @@
       ${done.length ? `<h2>Recently submitted</h2>${done.map(i => `<div class="icard dim"><b>${esc(i.projName)}</b><span>${fdate(i.date)} · ${SI.completeness(i)}% evidence · ${esc(i.status)}</span></div>`).join('')}` : ''}
       ${LIVE ? '<button class="ilink" id="iout">Sign out</button>' : ''}</section>`;
     app().querySelectorAll('[data-go]').forEach(b => b.onclick = () => openInsp(b.dataset.go));
-    $('iout') && ($('iout').onclick = async () => { await sb.auth.signOut(); location.reload(); });
+    $('iout') && ($('iout').onclick = async () => {
+      const waiting = await Out.count();
+      if (waiting && !confirm(`${waiting} recording${waiting > 1 ? 's have' : ' has'} not uploaded yet. They stay on this phone, kept for your account only, and upload the next time you sign in. Sign out?`)) return;
+      // the copy of the inspections and the diagnostics go; waiting recordings stay (they belong to this account)
+      try { await SI.idb.del('icache:' + me.email); } catch (e) { console.warn('cache not cleared', e); }
+      try { localStorage.removeItem('ha-diag'); } catch (e) { }
+      const { error } = await sb.auth.signOut().catch(e => ({ error: e }));
+      if (error) await sb.auth.signOut({ scope: 'local' }).catch(() => { });   // offline: still sign out on this phone
+      location.reload();
+    });
   };
   const openInsp = id => { S.insp = D.siinsp.find(i => i.id === id); if (!S.insp) { toast('That inspection is not assigned to you'); return list(); } history.replaceState(null, '', '#i=' + id); brief(); };
 
@@ -163,11 +181,21 @@
     const C = CPs(), k = C.indexOf(c), T = (c.tasks || []).map(task).filter(Boolean);
     app().innerHTML = `<section class="ipad"><button class="iback" id="bk">← Overview</button>${progress()}<p class="ieye">Checkpoint ${k + 1} of ${C.length}${c.room ? ' · ' + esc(room(c.room)?.name || '') : ''}</p><h1>${esc(c.title)}</h1><p class="iinstr">${esc(c.instr)}</p>
       ${(c.ev || []).length && c.kind === 'photo' ? `<div class="ishots">${c.ev.map((id, n) => `<span><img data-ev="${esc(id)}" alt="Photo ${esc(n + 1)}"><button data-rm="${esc(id)}" aria-label="Remove photo ${esc(n + 1)}">×</button></span>`).join('')}</div>` : ''}
-      <dl class="ifacts"><div><dt>Record</dt><dd>${c.kind === 'video' ? `A video of ${c.minS}–${c.maxS} seconds` : `${c.photos || 1} photo${(c.photos || 1) > 1 ? 's' : ''}`}</dd></div><div><dt>How</dt><dd>${esc(GUIDE[c.guide] || 'Hold steady')}</dd></div>${(c.ev || []).length ? `<div><dt>Captured</dt><dd>${c.ev.length}${c.kind === 'photo' ? ' of ' + (c.photos || 1) : ''}</dd></div>` : ''}</dl>
+      <dl class="ifacts"><div><dt>Record</dt><dd>${c.kind === 'video' ? `A video of ${c.minS}–${c.maxS} seconds` : `${c.photos || 1} photo${(c.photos || 1) > 1 ? 's' : ''}`}</dd></div><div><dt>How</dt><dd>${esc(own(GUIDE, c.guide) || 'Hold steady')}</dd></div>${(c.ev || []).length ? `<div><dt>Captured</dt><dd>${c.ev.length}${c.kind === 'photo' ? ' of ' + (c.photos || 1) : ''}</dd></div>` : ''}</dl>
       ${T.length ? `<details class="iwhy"><summary>What the studio is checking</summary><ul>${T.map(t => `<li>${esc(t.name)}${t.criteria ? `: <span>${esc(t.criteria)}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
       ${(c.rejected || []).length ? `<p class="iwarn">Last attempt was not accepted: ${esc(c.rejected[c.rejected.length - 1].reasons.join(' '))}</p>` : ''}
       <div class="ifoot"><button class="ibtn" id="cam">Open camera</button><button class="ibtn g" id="skip">I can't capture this</button></div></section>`;
-    app().querySelectorAll('img[data-ev]').forEach(async im => { const e = D.sievid.find(x => x.id === im.dataset.ev); if (!e) return; im.src = e.path.startsWith('idb:') ? URL.createObjectURL(await SI.idb.get(e.path.slice(4))) : (LIVE && navigator.onLine ? ((await sb.storage.from('site-evidence').createSignedUrl(e.path, 600)).data?.signedUrl || '') : ''); });
+    // a picture comes only from this phone (blob:) or from the studio's own storage over HTTPS; anything else is left blank
+    const okSrc = u => typeof u === 'string' && (u.startsWith('blob:') || (u.startsWith('https://') && CFG.supabaseUrl && u.startsWith(String(CFG.supabaseUrl).replace(/\/$/, '') + '/'))) ? u : '';
+    app().querySelectorAll('img[data-ev]').forEach(async im => {
+      try {
+        const e = D.sievid.find(x => x.id === im.dataset.ev); if (!e || typeof e.path !== 'string') return;
+        let u = '';
+        if (e.path.startsWith('idb:')) { const b = await SI.idb.get(e.path.slice(4)); if (b instanceof Blob) u = URL.createObjectURL(b); }
+        else if (LIVE && navigator.onLine) u = (await sb.storage.from('site-evidence').createSignedUrl(e.path, 600)).data?.signedUrl || '';
+        if (okSrc(u)) im.src = u;
+      } catch (err) { console.warn('evidence preview', err); }
+    });
     app().querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { const e = D.sievid.find(x => x.id === b.dataset.rm); c.ev = c.ev.filter(x => x !== b.dataset.rm); c.done = SI.cpDone(c); if (e) { e.discarded = true; await Store.save('sievid', e); } await Store.save('siinsp', S.insp); buzz(); toast('Photo removed'); checkpoint(c); });
     $('bk').onclick = brief; $('cam').onclick = () => camera(c); $('skip').onclick = () => skipReason(async reason => { c.skipped = reason; await Store.save('siinsp', S.insp); step(); });
   };
@@ -188,7 +216,7 @@
     const need = c.kind === 'photo' ? (c.photos || 1) : 1, have = (c.ev || []).length;
     document.body.classList.add('incam');
     app().innerHTML = `<section class="icam"><video id="cv" autoplay playsinline muted></video><div class="iguide g-${c.guide || 'pan'}" aria-hidden="true"></div>
-      <div class="itop"><b>${esc(c.title)}</b><span>${esc(GUIDE[c.guide] || '')}</span></div><div class="irec" id="rec" hidden aria-live="polite"><i></i><span id="recs">0:00</span></div>
+      <div class="itop"><b>${esc(c.title)}</b><span>${esc(own(GUIDE, c.guide) || '')}</span></div><div class="irec" id="rec" hidden aria-live="polite"><i></i><span id="recs">0:00</span></div>
       <div class="ihint" id="hint" aria-live="polite">Point the camera at the area</div>
       <div class="ibot">${isVid ? `<div class="itime"><i id="tbar"></i><span class="tmin" style="left:${c.minS / c.maxS * 100}%"></span></div><span id="tlbl">0 s · aim for ${c.minS}–${c.maxS} s</span>` : `<span id="tlbl">${have} of ${need} photos</span>`}
       <div class="irow"><button class="ibtn g s" id="cx">Cancel</button><button class="ishut ${isVid ? 'rec' : ''}" id="sh" aria-label="${esc(isVid ? 'Start recording' : 'Take photo')}"></button><button class="ibtn g s" id="cdone" ${c.kind === 'photo' && have >= need ? '' : 'hidden'}>Done</button></div><span class="ishl" id="shl">${isVid ? 'Tap to start recording' : 'Tap to take a photo'}</span></div></section>`;

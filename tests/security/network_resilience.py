@@ -68,6 +68,10 @@ try:
         r = go('ok', q); check('back online: works again', r['data'] and not r['err'], r)
         r = go('hang', "async () => { const c = new AbortController(); setTimeout(() => c.abort(), 200); const t = performance.now(); try { await HA.netFetch('http://127.0.0.1:%d/x', { signal: c.signal }); return { ms: 0 } } catch (e) { return { ms: performance.now() - t, name: e.name } } }" % API_PORT)
         check("the caller's own cancel still works (not turned into retries)", r['name'] == 'AbortError' and r['ms'] < 1000, r)
+        r = go('hang', "async () => { const { error } = await sb.storage.from('studio-docs').upload('docs/x/1-a.pdf', new Blob(['x']), { upsert: false }); return { net: HA.isNetErr(error), msg: error && error.message } }")
+        check('a storage upload that timed out is recognised as "no connection" (kept and retried, not marked failed)', r['net'] is True, r)
+        r = go('limit', "async () => ({ refusal: HA.isNetErr({ message: 'new row violates row-level security policy' }), mime: HA.isNetErr({ message: 'mime type text/html is not supported' }) })")
+        check('…while a real refusal from the server is not mistaken for one', r['refusal'] is False and r['mime'] is False, r)
         check('no unhandled promise rejections in any case', pg.evaluate('window.unhandled') == 0)
         b.close()
 finally:

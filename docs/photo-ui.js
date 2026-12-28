@@ -3,8 +3,8 @@
   const esc = HA.esc, $ = HA.$;
   // photos are keyed by the demo ids; in live mode they are matched by project name (Brick Veil, Attavar Residence, Studio Luxe)
   const BYNAME = { 'brick veil': 'p1', 'attavar residence': 'p11', 'studio luxe': 'p12' };
-  HA.credit = id => { if (HA.CREDITS[id]) return HA.CREDITS[id]; const p = HA.proj && HA.proj(id); const k = p && BYNAME[String(p.name || '').trim().toLowerCase()]; return (k && HA.CREDITS[k]) || ''; };
-  HA.photos = id => { if (!HA.PHOTOS) return []; if (HA.PHOTOS[id]) return HA.PHOTOS[id]; const p = HA.proj && HA.proj(id); const k = p && BYNAME[String(p.name || '').trim().toLowerCase()]; return (k && HA.PHOTOS[k]) || []; };
+  HA.credit = id => { if (HA.own(HA.CREDITS, id)) return HA.own(HA.CREDITS, id); const p = HA.proj && HA.proj(id); const k = p && HA.own(BYNAME, String(p.name || '').trim().toLowerCase()); return (k && HA.own(HA.CREDITS, k)) || ''; };
+  HA.photos = id => { if (!HA.PHOTOS) return []; if (HA.own(HA.PHOTOS, id)) return HA.own(HA.PHOTOS, id); const p = HA.proj && HA.proj(id); const k = p && HA.own(BYNAME, String(p.name || '').trim().toLowerCase()); return (k && HA.own(HA.PHOTOS, k)) || []; };
   HA.img = (f, cap, big, cls) => `<img class="ph-img ${cls || ''}" src="img/${esc(f)}${esc(big ? '' : '-s')}.webp" ${big ? `srcset="img/${f}-s.webp 760w, img/${f}.webp 1800w" sizes="100vw"` : ''} alt="${esc(cap || '')}" loading="lazy" decoding="async">`;
   HA.cover = (p, big) => { const L = HA.photos(p.id); return L.length ? HA.img(L[0].f, p.name + ': ' + L[0].cap, big) : ''; };
   document.addEventListener('load', e => { if (e.target.tagName === 'IMG' && e.target.classList.contains('ph-img')) e.target.classList.add('in'); }, true);

@@ -52,4 +52,12 @@
     }
   };
   HA.netLimits = LIMIT;
+  // true for "no connection / timed out / offline", however the Supabase client wrapped it (try again later),
+  // false for a real refusal from the server (show it)
+  HA.isNetErr = e => {
+    if (!e) return false;
+    const inner = e.originalError || e.cause || e.context;
+    if (e instanceof NetError || (inner && inner instanceof NetError) || e.name === 'NetError') return true;
+    return /failed to fetch|network|timed? ?out|offline|no connection|load failed|fetcherror/i.test(String(e.message || e.name || e));
+  };
 })();

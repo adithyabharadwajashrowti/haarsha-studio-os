@@ -26,7 +26,10 @@
   // ---------- diagnostics: the last 50 problems, kept on this device only ----------
   // No record content, names, emails, phone numbers, tokens or file contents: just when, where and what kind of failure.
   const clean = m => String(m || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]').replace(/\+?\d[\d\s-]{7,}\d/g, '[number]').slice(0, 200);
-  HA.VERSION = 'v11 (2026-12-28, zero-trust review)';
+  HA.VERSION = 'v12 (2026-12-28, pass 4)';
+  // lookup tables are read with HA.own, so a value like "constructor" or "toString" from a record or the address bar
+  // finds nothing instead of a built-in function
+  HA.own = (o, k) => (o != null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined;
   HA.diag = (kind, msg) => { try { const L = JSON.parse(localStorage.getItem('ha-diag') || '[]'); L.push({ at: new Date().toISOString(), kind, msg: clean(msg), screen: location.hash.split('/')[0].slice(0, 30) }); localStorage.setItem('ha-diag', JSON.stringify(L.slice(-50))); } catch (e) { } };
   // ---------- error boundaries: a failure degrades one part of the screen, never the whole app ----------
   let failT = 0;
@@ -120,7 +123,7 @@
   HA.ACC = () => HA.byRole('Accounts Manager') || HA.byRole('Studio Administrator') || HA.P0();
   HA.liveBoss = () => ['Principal Architect', 'Studio Administrator'].includes(HA.member?.role);
   HA.me = () => HA.person(DB.me) || DB.team[0];
-  HA.can = m => (HA.PERM[HA.me().role] || ['overview', 'projects', 'calendar', 'tasks', 'documents', 'team']).includes(m);
+  HA.can = m => (HA.own(HA.PERM, HA.me().role) || ['overview', 'projects', 'calendar', 'tasks', 'documents', 'team']).includes(m);
   HA.isBoss = () => ['Principal Architect', 'Studio Administrator'].includes(HA.me().role);
   HA.canTeam = p => !p || HA.isBoss() || HA.me().role === 'Senior Architect' || (p.team || []).includes(DB.me);   // same rule as the database
   HA.docVisible = d => d.access === 'Whole studio' || HA.isBoss() || (d.access === 'Project team' && (!d.pid || HA.proj(d.pid)?.team.includes(DB.me) || ['Senior Architect', 'Accounts Manager'].includes(HA.me().role)));
@@ -244,10 +247,13 @@
   };
   HA.toast = t => { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(HA._tt); HA._tt = setTimeout(() => el.style.display = 'none', 2600); };
   HA.copy = async (text, what) => { try { await navigator.clipboard.writeText(text); HA.toast(what + ' copied to clipboard'); } catch (e) { HA.openPanel(`<h2>Copy ${esc(what)}</h2><p class="muted">Your browser blocked the clipboard. Select all and copy:</p><textarea style="width:100%;min-height:240px;font-size:13px" readonly>${esc(text)}</textarea>`); } };
-  // Text that a spreadsheet would run as a formula (=, +, @, tab, CR, or "-" not starting a number) gets a leading
-  // apostrophe, so a client name or website enquiry like =HYPERLINK(...) stays text when the export is opened in Excel.
-  const FORMULA = /^(?:[=+@\t\r]|-(?![\d.]))/;
-  HA.csv = rows => rows.map(r => r.map(c => { const isText = typeof c === 'string'; c = String(c ?? ''); if (isText && FORMULA.test(c)) c = "'" + c; return /[",\n\r]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\n');
+  // Text a spreadsheet could run as a formula gets a leading apostrophe, so a client name or website enquiry like
+  // =HYPERLINK(...) stays text when the export is opened in Excel, Sheets or LibreOffice. That covers anything that starts,
+  // after any spaces, with = + - @ (or their full-width forms), a tab or a carriage return. Plain numbers such as -5,
+  // 1,20,000 or -12.5 are left alone so they still add up.
+  const FORMULA = /^[\s\u00a0\u3000]*[=+\-@\uff1d\uff0b\uff0d\uff20]|^[\t\r]/, PLAIN_NUMBER = /^-?[\d,]+(\.\d+)?$/;
+  HA.csvCell = c => { const isText = typeof c === 'string'; c = String(c ?? ''); if (isText && FORMULA.test(c) && !PLAIN_NUMBER.test(c)) c = "'" + c; return /[",\n\r\t]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; };
+  HA.csv = rows => rows.map(r => r.map(HA.csvCell).join(',')).join('\n');
 
   // ---------- option lists ----------
   HA.oTeam = () => DB.team.map(t => [t.id, t.name]);
@@ -365,24 +371,26 @@
     path: (id, rev, f) => HA.safePath(`docs/${id}/${rev}-${(String(f.name || '').normalize('NFKD').replace(/[^\w. -]+/g, '').replace(/\s+/g, '-').replace(/^\.+/, '').slice(-120)) || 'file'}`),
     q() { try { return JSON.parse(localStorage.getItem('ha-docq') || '[]'); } catch (e) { return []; } },
     setq(q) { try { localStorage.setItem('ha-docq', JSON.stringify(q)); } catch (e) { } },
+    mine: () => HA.docFiles.q().filter(i => !i.by || i.by === HA.member?.email),
     state(path) { const x = HA.docFiles.q().find(i => i.path === path); return !x ? 'stored' : x.err ? 'failed' : 'waiting'; },
     err: path => (HA.docFiles.q().find(i => i.path === path) || {}).err || '',
     async add(path, file) {
       await HA.SI.idb.put('doc:' + path, file);
-      const q = HA.docFiles.q(); if (!q.some(i => i.path === path)) q.push({ path, type: file.type || 'application/octet-stream' }); HA.docFiles.setq(q);
+      const q = HA.docFiles.q(); if (!q.some(i => i.path === path)) q.push({ path, type: file.type || 'application/octet-stream', by: HA.member?.email || '' }); HA.docFiles.setq(q);
       HA.docFiles.kick();
     },
     async kick(force) {
       const F = HA.docFiles; if (!F.live() || !navigator.onLine) return; if (F.busy) { F.again = true; return; } F.busy = true; F.again = false; let changed = false;
       try {
         for (const it of F.q()) {
+          if (it.by && it.by !== HA.member?.email) continue;   // queued by someone else on this device: only they send it
           if (it.err && !force) continue;
           const blob = await HA.SI.idb.get('doc:' + it.path);
           const done = () => { F.setq(F.q().filter(i => i.path !== it.path)); HA.SI.idb.del('doc:' + it.path); changed = true; };
           if (!blob) { F.setq(F.q().map(i => i.path === it.path ? Object.assign(i, { err: 'The file is no longer on this device. Upload it again.' }) : i)); changed = true; continue; }
           const { error } = await HA.sb.storage.from('studio-docs').upload(it.path, blob, { contentType: HA.safeType(it.type, it.path), upsert: false });
           if (!error || /exists|duplicate/i.test(error.message || '')) { done(); continue; }
-          const msg = error.message || String(error), net = /fetch|network|timeout|load failed/i.test(msg);
+          const msg = error.message || String(error), net = HA.isNetErr ? HA.isNetErr(error) : /fetch|network|timeout|load failed/i.test(msg);
           if (net) break;                                   // try again later, keep the order
           F.setq(F.q().map(i => i.path === it.path ? Object.assign(i, { err: /size|large/i.test(msg) ? 'Too large for storage (50 MB limit).' : msg }) : i)); changed = true;
         }

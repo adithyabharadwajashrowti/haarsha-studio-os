@@ -6,7 +6,7 @@
   // ---------- Calendar ----------
   HA.V.calendar = () => {
     const D = db(), u = HA.ui.cal, A = D.appts.filter(a => a.status !== 'Cancelled');
-    const ev = A.map(a => ({ date: a.date, label: `${esc(a.time)} ${a.title}`, ref: 'appt:' + a.id, done: a.status === 'Completed', color: TCOL[a.type] }));
+    const ev = A.map(a => ({ date: a.date, label: `${esc(a.time)} ${a.title}`, ref: 'appt:' + a.id, done: a.status === 'Completed', color: HA.own(TCOL, a.type) }));
     const anc = u.anchor ? HA.pd(u.anchor) : new Date();
     let body;
     if (u.view === 'month') body = HA.monthGrid(ev, 'appts');
@@ -14,7 +14,7 @@
       const start = new Date(anc); if (u.view === 'week') start.setDate(anc.getDate() - ((anc.getDay() + 6) % 7));
       const n = u.view === 'week' ? 7 : 1, days = Array.from({ length: n }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
       body = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="font-size:20px">${u.view === 'week' ? 'Week of ' + days[0].toLocaleDateString('en-IN', { day: 'numeric', month: 'long' }) : anc.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><div class="row"><button class="btn g s" data-a="calnav" data-id="-1" aria-label="Previous">‹</button><button class="btn g s" data-a="calnav" data-id="0">Today</button><button class="btn g s" data-a="calnav" data-id="1" aria-label="Next">›</button></div></div>
-      <div class="week" style="${n === 1 ? 'grid-template-columns:1fr' : ''}">${days.map(d => { const k = HA.iso(d), E = A.filter(a => a.date === k).sort((a, b) => a.time.localeCompare(b.time)); return `<div class="wd ${k === HA.today() ? 'today' : ''}"><h4>${d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</h4>${E.map(a => `<button class="ev ${a.status === 'Completed' ? 'done' : ''}" style="border-left-color:${TCOL[a.type]}" data-a="appt" data-id="${esc(a.id)}"><b style="font-weight:500">${esc(a.time)}</b> ${esc(a.title)}<br><span class="note">${esc(a.type)}${a.loc ? ' · ' + esc(a.loc) : ''}</span>${n === 1 ? `<br><span class="note">${a.who.map(HA.first).join(', ')}</span>` : ''}</button>`).join('') || '<span class="note">Free</span>'}<button class="btn s g" data-a="newappt" data-id="${esc(k)}">+ Add</button></div>`; }).join('')}</div>`;
+      <div class="week" style="${n === 1 ? 'grid-template-columns:1fr' : ''}">${days.map(d => { const k = HA.iso(d), E = A.filter(a => a.date === k).sort((a, b) => a.time.localeCompare(b.time)); return `<div class="wd ${k === HA.today() ? 'today' : ''}"><h4>${d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</h4>${E.map(a => `<button class="ev ${a.status === 'Completed' ? 'done' : ''}" style="border-left-color:${HA.own(TCOL, a.type)}" data-a="appt" data-id="${esc(a.id)}"><b style="font-weight:500">${esc(a.time)}</b> ${esc(a.title)}<br><span class="note">${esc(a.type)}${a.loc ? ' · ' + esc(a.loc) : ''}</span>${n === 1 ? `<br><span class="note">${a.who.map(HA.first).join(', ')}</span>` : ''}</button>`).join('') || '<span class="note">Free</span>'}<button class="btn s g" data-a="newappt" data-id="${esc(k)}">+ Add</button></div>`; }).join('')}</div>`;
     }
     const up = D.appts.filter(a => a.status === 'Scheduled' && HA.days(a.date) >= 0).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 8);
     return ph('Appointments and calendar', `${D.appts.filter(a => a.status === 'Scheduled' && HA.days(a.date) >= 0).length} upcoming · ${D.appts.filter(a => a.status === 'Completed').length} completed`, `<div class="seg" role="group" aria-label="Calendar view">${['day', 'week', 'month'].map(v => `<button data-a="calview" data-id="${esc(v)}" aria-pressed="${u.view === v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div><button class="btn" data-q="appt">${HA.icon('plus')}Schedule meeting</button>`) +
@@ -26,7 +26,7 @@
   const TF = [['mine', 'My tasks'], ['team', 'Team tasks'], ['today', 'Today'], ['week', 'This week'], ['upcoming', 'Upcoming'], ['overdue', 'Overdue'], ['done', 'Completed'], ['archived', 'Archived']];
   HA.V.tasks = () => {
     const D = db(), u = HA.ui.tasks, q = u.q.toLowerCase();
-    const flt = t => { if (u.f === 'archived') return t.archived; if (t.archived) return false; const d = HA.days(t.due), open = t.status !== 'Done'; return ({ mine: t.who === D.me && open, team: open, today: open && d === 0, week: open && d >= 0 && d <= 7, upcoming: open && d > 7, overdue: HA.overdue(t), done: !open })[u.f]; };
+    const flt = t => { if (u.f === 'archived') return t.archived; if (t.archived) return false; const d = HA.days(t.due), open = t.status !== 'Done'; return HA.own({ mine: t.who === D.me && open, team: open, today: open && d === 0, week: open && d >= 0 && d <= 7, upcoming: open && d > 7, overdue: HA.overdue(t), done: !open }, u.f); };
     const T = D.tasks.filter(t => flt(t) && (!u.who || t.who === u.who) && (u.proj === 'all' || t.pid === u.proj) && (!q || t.title.toLowerCase().includes(q))).sort((a, b) => a.due.localeCompare(b.due));
     const cnt = k => D.tasks.filter(t => { const s = u.f; u.f = k; const r = flt(t); u.f = s; return r; }).length;
     let body;
@@ -75,7 +75,7 @@
   const cpForm = x => HA.form(x ? 'Edit campaign' : 'New campaign', [{ k: 'name', l: 'Campaign name', req: 1 }, { k: 'platform', l: 'Platform', t: 'select', o: ['Instagram', 'Website', 'LinkedIn', 'Publications', 'Awards', 'Events', 'Other'] }, { k: 'obj', l: 'Objective', full: 1 }, { k: 'pid', l: 'Project', t: 'select', o: HA.oProj(), blank: 'None' }, { k: 'budget', l: 'Budget (₹)', t: 'number' }, { k: 'start', l: 'Start', t: 'date', def: HA.today() }, { k: 'end', l: 'End', t: 'date' }, { k: 'who', l: 'Owner', t: 'select', o: HA.oTeam(), def: HA.byRole('Marketing Team') }, { k: 'status', l: 'Status', t: 'select', o: ['Planned', 'Active', 'Completed', 'Paused'] }, { k: 'results', l: 'Results', t: 'textarea' }], x, o => { if (x) Object.assign(x, o); else db().campaigns.push(Object.assign({ id: HA.nid('cp') }, o)); }, { del: x ? () => { db().campaigns = db().campaigns.filter(i => i.id !== x.id); } : null, wide: 1 });
   HA.A.cpadd = () => cpForm(); HA.A.cpedit = el => cpForm(db().campaigns.find(i => i.id === el.dataset.id));
   HA.A.ideaadd = () => { const v = HA.$('idean').value.trim(); if (!v) return; db().ideas.unshift({ id: HA.nid('id'), t: v, col: 'Ideas' }); HA.save(); HA.render(); };
-  HA.A.ideamove = el => { const i = db().ideas.find(x => x.id === el.dataset.id); i.col = { Ideas: 'Planned', Planned: 'Done', Done: 'Ideas' }[i.col]; HA.save(); HA.render(); };
+  HA.A.ideamove = el => { const i = db().ideas.find(x => x.id === el.dataset.id); i.col = HA.own({ Ideas: 'Planned', Planned: 'Done', Done: 'Ideas' }, i.col); HA.save(); HA.render(); };
   HA.A.ideadel = el => { db().ideas = db().ideas.filter(x => x.id !== el.dataset.id); HA.save(); HA.render(); };
 
   // ---------- Finance ----------

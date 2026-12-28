@@ -60,7 +60,7 @@
       </div>`;
   };
   const ACOL = { inquiry: 'var(--sky)', project: 'var(--ink)', approval: 'var(--sage)', drawing: 'var(--sand)', visit: 'var(--amber)', payment: 'var(--sage)', task: 'var(--clay)', meeting: 'var(--sky)', stage: 'var(--ink)' };
-  HA.feed = list => list.length ? `<div class="feed">${list.map(a => `<div class="it"><i class="dot" style="background:${ACOL[a.type] || 'var(--sand)'}"></i><div>${esc(a.t)}<div class="note">${esc(HA.pname(a.by))}${a.pid ? ' · <a href="#p-' + a.pid + '">' + esc(HA.prname(a.pid)) + '</a>' : ''}</div></div><small>${HA.rel(a.d.slice(0, 10))}</small></div>`).join('')}</div>` : '<p class="empty">No activity yet.</p>';
+  HA.feed = list => list.length ? `<div class="feed">${list.map(a => `<div class="it"><i class="dot" style="background:${HA.own(ACOL, a.type) || 'var(--sand)'}"></i><div>${esc(a.t)}<div class="note">${esc(HA.pname(a.by))}${a.pid ? ' · <a href="#p-' + a.pid + '">' + esc(HA.prname(a.pid)) + '</a>' : ''}</div></div><small>${HA.rel(a.d.slice(0, 10))}</small></div>`).join('')}</div>` : '<p class="empty">No activity yet.</p>';
 
   // ---------- CRM ----------
   HA.V.crm = () => {
@@ -213,8 +213,8 @@
       body = `<div class="kpis"><div class="kpi"><b>${HA.cr(fin.fee)}</b><span>Agreed fee</span></div><div class="kpi"><b>${HA.cr(fin.invoiced)}</b><span>Invoiced</span><span style="display:block;font-size:12px">excl. GST</span></div><div class="kpi"><b>${HA.cr(fin.received)}</b><span>Received</span><span style="display:block;font-size:12px">excl. GST</span></div><div class="kpi hl"><b>${HA.cr(fin.outstanding)}</b><span>Outstanding</span><span style="display:block;font-size:12px">incl. GST</span></div><div class="kpi"><b>${HA.cr(fin.expenses)}</b><span>Project expenses</span><span style="display:block;font-size:12px">${HA.cr(fin.consult)} consultants</span></div><div class="kpi ${fin.profit < 0 ? 'hl' : ''}"><b>${HA.cr(fin.profit)}</b><span>Net so far</span><span style="display:block;font-size:12px">received minus expenses</span></div></div>
       <div class="card" style="margin-bottom:18px"><div class="mbar"><i style="width:${fin.fee ? fin.received / fin.fee * 100 : 0}%;background:var(--sage)"></i><i style="width:${fin.fee ? Math.max(0, fin.invoiced - fin.received) / fin.fee * 100 : 0}%;background:var(--clay)"></i></div><div class="lg" style="margin-top:8px"><span><i style="background:var(--sage)"></i>Received</span><span><i style="background:var(--clay)"></i>Invoiced, unpaid</span><span><i style="background:var(--stone)"></i>Still to invoice ${HA.cr(fin.toInvoice)}</span></div></div>
       <div class="grid g2"><div class="card"><h2>Payment milestones <button data-a="winv" data-id="${esc(id)}">+ Invoice</button></h2>${HA.invTable(invs)}</div><div class="card"><h2>Expenses <button data-a="wexp" data-id="${esc(id)}">+ Expense</button></h2><ul class="list">${ex.map(e => `<li><button class="lk" data-a="exp" data-id="${esc(e.id)}">${esc(e.cat)}<small> · ${esc(e.note)}</small></button><small>${HA.inr(e.amt)} · ${HA.fd(e.date)}</small></li>`).join('') || '<li class="empty">No expenses.</li>'}</ul></div></div>`;
-    } else if (HA.WS && HA.WS[tab] && (tab !== 'fees' || HA.can('finance'))) {
-      body = HA.safe('project tab ' + tab, () => HA.WS[tab](p));
+    } else if (HA.WS && HA.own(HA.WS, tab) && (tab !== 'fees' || HA.can('finance'))) {
+      body = HA.safe('project tab ' + tab, () => HA.own(HA.WS, tab)(p));
     } else {
       body = `<div class="card">${HA.feed(D.activity.filter(a => a.pid === id))}</div>`;
     }

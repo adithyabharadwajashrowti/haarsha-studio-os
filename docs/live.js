@@ -21,7 +21,6 @@
     if (!KNOWN.has(c) || !SAFE_ID.test(String(id)) || String(id) in Object.prototype) return false;   // e.g. "__proto__", "constructor"
     return c !== 'meta' || META.includes(String(id));
   };
-  HA._known = known;   // for tests
   const shape = (c, id, data) => HA.recShape(c, id, data);   // records.js
   const TY = v => HA.recType(v);
   // a database row the app can use, or null when it must be left out (unknown, unsafe, corrupt, oversized)
@@ -33,7 +32,6 @@
     const d = shape(r.collection, r.id, r.data);
     return d ? { ...r, id: String(r.id), data: d } : null;
   };
-  HA._intake = intake;   // for tests
   // project fees are stored apart from projects ("projfees"), so people without finance access never receive them
   const FIN = ['Principal Architect', 'Studio Administrator', 'Accounts Manager'];
   const finOK = () => FIN.includes(HA.member?.role);
@@ -85,7 +83,7 @@
         note('Signing in…'); const sub = g.querySelector('#gsub'); sub.disabled = true;
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
         sub.disabled = false;
-        if (error) { note(error.message === 'Invalid login credentials' ? 'Email or password is wrong.' : /fetch|network/i.test(error.message) ? 'No connection. Check the internet and try again.' : error.message); return; }
+        if (error) { note(error.message === 'Invalid login credentials' ? 'Email or password is wrong.' : (HA.isNetErr ? HA.isNetErr(error) : /fetch|network/i.test(error.message)) ? 'No connection. Check the internet and try again.' : error.message); return; }
         resolve(data.session);
       });
       g.querySelector('#gotp').addEventListener('click', async () => {
@@ -407,8 +405,8 @@
     let hiddenAt = 0;
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 120000) S.reconcile(); });
     sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && !HA._leaving) { keepUnsent(); S.set('signin', 'You were signed out.'); } });
-    addEventListener('beforeunload', e => { if (S.status === 'saving' || S.status === 'offline') { keepUnsent(); e.preventDefault(); e.returnValue = ''; } });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.status !== 'saved') keepUnsent(); else if (document.visibilityState === 'visible' && S.status === 'offline') S.flush(); });
+    addEventListener('beforeunload', e => { if (!HA._leaving && (S.status === 'saving' || S.status === 'offline')) { keepUnsent(); e.preventDefault(); e.returnValue = ''; } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.status !== 'saved' && !HA._leaving) keepUnsent(); else if (document.visibilityState === 'visible' && S.status === 'offline') S.flush(); });
     sb.channel('records-sync').on('postgres_changes', { event: '*', schema: 'public', table: 'records' }, p => S.apply(p)).subscribe();
     return S;
   }
@@ -453,7 +451,28 @@
       window.HA_PRELOAD = buildDB(rows, member);
       HA.live = makeSync(sb, member, server);
       try { navigator.storage?.persist?.(); } catch (e) { }
-      HA.signOut = async () => { HA._leaving = true; await HA.live.flush(); try { await HA.SI?.idb?.del(CACHE(member.email)); } catch (e) { } await sb.auth.signOut(); location.hash = ''; location.reload(); };
+      // Sign out: send what can be sent, ask before anything unsent is thrown away, then clear this person's data from the
+      // device (offline copy, unsent changes, queued files, form drafts, notification state, diagnostics). Other people's
+      // queued files and the look-and-feel settings stay.
+      HA.signOut = async () => {
+        HA._leaving = true;
+        try { await HA.live.flush(); for (let i = 0; i < 40 && HA.live.status === 'saving'; i++) await new Promise(r => setTimeout(r, 250)); } catch (e) { }
+        const changes = HA.live.status === 'saved' ? 0 : 1, files = (HA.docFiles?.mine?.() || []).length;
+        if ((changes || files) && !confirm(`${changes ? 'Some changes' : ''}${changes && files ? ' and ' : ''}${files ? files + ' file' + (files > 1 ? 's' : '') : ''} haven't reached Studio OS yet. Signing out deletes them from this device. Sign out anyway?`)) { HA._leaving = false; return; }
+        const me = member.email;
+        try { await HA.SI?.idb?.del(CACHE(me)); } catch (e) { HA.diag?.('signout', 'offline copy not cleared'); }
+        try {
+          const keep = (HA.docFiles?.q?.() || []).filter(i => i.by && i.by !== me), gone = (HA.docFiles?.q?.() || []).filter(i => !keep.includes(i));
+          for (const it of gone) { try { await HA.SI?.idb?.del('doc:' + it.path); } catch (e) { } }
+          if (keep.length) localStorage.setItem('ha-docq', JSON.stringify(keep)); else localStorage.removeItem('ha-docq');
+          [UNSENT(me), 'ha-read-' + me, 'ha-diag'].forEach(k => localStorage.removeItem(k));
+          Object.keys(localStorage).filter(k => k.startsWith('ha-draft:' + me + ':')).forEach(k => localStorage.removeItem(k));
+          sessionStorage.removeItem('ha-recovery');
+        } catch (e) { HA.diag?.('signout', 'local data not fully cleared: ' + (e && e.message || e)); }
+        const { error } = await sb.auth.signOut().catch(e => ({ error: e }));
+        if (error) await sb.auth.signOut({ scope: 'local' }).catch(() => { });   // no connection: still sign out on this device
+        location.hash = ''; location.reload();
+      };
       HA.reSignIn = async () => { HA._leaving = true; try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { } location.reload(); };
       document.getElementById('gate')?.remove();
       await loadAll(APP);
