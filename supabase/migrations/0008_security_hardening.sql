@@ -13,7 +13,11 @@ alter table public.records add constraint records_id_not_reserved check (id not 
   'propertyIsEnumerable','toLocaleString','toString','valueOf','__defineGetter__','__defineSetter__','__lookupGetter__','__lookupSetter__')) not valid;
 alter table public.records add constraint records_meta_known check (collection <> 'meta' or id in ('resolved','assigned','settings')) not valid;
 -- "not valid" = checked on every new write; existing rows were verified separately (see the report) and can be validated with:
--- alter table public.records validate constraint records_collection_known; (same for records_id_safe, records_size_cap, records_meta_known)
+--   alter table public.records validate constraint records_collection_known;
+--   alter table public.records validate constraint records_id_safe;
+--   alter table public.records validate constraint records_size_cap;
+--   alter table public.records validate constraint records_meta_known;
+--   alter table public.records validate constraint records_id_not_reserved;
 
 -- 2. Leads and marketing records: only the roles whose screens show them (CRM or Marketing), as in the app's role table.
 create or replace function public.can_see_pipeline() returns boolean language sql stable set search_path to 'public' as $$

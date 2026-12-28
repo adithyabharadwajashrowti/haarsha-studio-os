@@ -1,3 +1,4 @@
+# Run from the repository root: python3 tests/security/edge/edge_functions.py
 # Forged and malformed calls to both edge functions, run locally with Deno against the fake Supabase.
 import subprocess, time, os, json, hmac, hashlib, urllib.request, urllib.error, signal
 FN='/home/claude/haarsha-studio-os/supabase/functions'
