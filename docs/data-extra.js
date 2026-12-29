@@ -131,5 +131,23 @@ window.HA = window.HA || {};
       if (HA.mode === 'live') { DB[k] = []; return; }
       ex = ex || HA.extraSeed(); DB[k] = ex[k];
     });
+    // practice manual, demo only: each sample project gets a lead and a deputy, and one project has drawings at
+    // each release stage. Runs once (a demo where someone has already named a lead is left alone).
+    if (HA.mode !== 'live' && Array.isArray(DB.projects) && !DB.projects.some(p => p.projLead)) {
+      const P0 = (DB.team.find(t => t.role === 'Principal Architect') || {}).id;
+      DB.projects.forEach(p => {
+        const T = (Array.isArray(p.team) ? p.team : []).filter(x => x !== P0);
+        if (T[0]) p.projLead = T[0];
+        if (T[1]) p.deputy = T[1];
+      });
+      const p = DB.projects.find(x => x.id === 'p2');
+      if (p && Array.isArray(DB.drawings) && !DB.drawings.some(d => d.status)) {
+        const d0 = new Date(); const day = n => { const d = new Date(d0); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+        DB.drawings.push(
+          { id: 'dw-pm1', pid: 'p2', no: 'A-013', title: 'Toilet details', disc: 'Architectural', rev: 'R00', author: 'u5', status: 'In progress', released: '', executed: '', recipients: [], note: '' },
+          { id: 'dw-pm2', pid: 'p2', no: 'A-015', title: 'Door and window schedule', disc: 'Architectural', rev: 'R01', author: 'u5', checker: 'u3', sentBy: 'u5', status: 'In review', sentAt: day(-3) + 'T10:00', released: '', executed: '', recipients: [], note: '' },
+          { id: 'dw-pm3', pid: 'p2', no: 'A-016', title: 'Flooring layout', disc: 'Architectural', rev: 'R02', author: 'u6', checker: 'u3', sentBy: 'u6', checkedBy: 'u3', checkedAt: day(-1) + 'T16:30', status: 'Approved', released: '', executed: '', recipients: [], note: '' });
+      }
+    }
   };
 })();

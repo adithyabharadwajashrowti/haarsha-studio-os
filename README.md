@@ -31,6 +31,7 @@ The app is the same in both modes, so the switch is one file.
 | `docs/site.js`, `docs/site-data.js`, `docs/site.css` | Site Intelligence: the project tab for rooms, workflows, inspections, AI findings, evidence, drawings, materials and reports. See `SITE-INTELLIGENCE.md`. |
 | `docs/inspect.html`, `docs/inspect.js` | The inspector's phone app: guided camera inspections that keep working offline. |
 | `supabase/migrations/0005_site_intelligence.sql` | Site Intelligence permissions, the Site Inspector role and private evidence storage. |
+| `supabase/migrations/0009_practice_manual.sql`, `docs/practice.js` | Practice manual, part 1: the new roles, project lead/deputy/cover and the drawing release checks. |
 | `supabase/functions/site-analyze/` | The AI that reads inspection evidence, drawings and delivery challans. |
 | `templates/Studio OS - data templates.xlsx` | The workbook the studio fills in. |
 | `tools/import_studio.py` | Checks the filled workbook and loads it into the database. |
@@ -112,6 +113,32 @@ The studio's own PC agent is in `pc-agent/`. There are no licence fees. Run `000
 | Audit log | ✓ | – | – |
 
 These rules are enforced by the database itself (row-level security), not just hidden in the app.
+
+### Roles from the practice manual (migration 0009)
+
+Five roles from the Harsha Architects practice manual share an existing role's rights. People keep their real title everywhere it is shown.
+
+| Role | Has the same rights as |
+|---|---|
+| Associate Architect | Senior Architect (every project, team allocation), and can issue drawings and name project leads and deputies |
+| Project Coordinator | Senior Architect (follows up across every project); cannot issue drawings |
+| Site Architect | Project Architect |
+| BIM / CAD Team, 3D Visualiser | Drafting Team |
+
+### Project lead, deputy and cover
+
+Each project has a lead and a different deputy (Team tab → Lead and cover). The principal, an Associate or a Senior Architect names them. Before leave, the lead (or an Associate) arranges cover with the open items and risks; the person covering accepts it in Studio OS and is the acting lead between the cover dates. The Action Centre flags projects with no lead or deputy, covers nobody has accepted, and covers past their end date.
+
+### Drawing release
+
+A drawing moves **In progress → In review → Approved → Issued**, and then **Superseded** when a later revision is issued.
+
+- It is sent to a checker who is not its author, and only that checker can approve the check.
+- Only the project lead, the acting lead, an Associate, a Senior Architect or the principal can issue it, with a purpose (GFC, approval, tender, information), at least one recipient and the studio file name (`HA-026-ARC-A105-R03-GFC-20270115.pdf`). A GFC issue needs consultant inputs cleared.
+- After issue it is fixed: only receipts, "built at site" and its note change. A change is a new revision, and the old one is marked superseded when the new one is issued.
+- Drawings issued before these checks count as issued and are locked the same way.
+
+The database enforces all of this (`0009_practice_manual.sql`), not just the screens.
 
 ## How the data is stored
 Every record (a project, task, invoice, drawing…) is one row in `records`. The row is keyed by `collection` + `id`, and the record itself sits in `data` as JSON, in exactly the shape the app uses. So adding a field never needs a database change. `audit_log` keeps the before and after of every change, along with who made it.

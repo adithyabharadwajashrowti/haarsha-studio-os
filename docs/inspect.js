@@ -119,7 +119,7 @@
   const CPs = () => S.insp.checkpoints || [];
   const nextCp = () => CPs().findIndex(c => !SI.cpDone(c) && !c.skipped);
   const list = () => {
-    const mine = D.siinsp.filter(i => !LIVE ? true : i.inspector === me.team_id || ['Principal Architect', 'Studio Administrator', 'Senior Architect', 'Project Architect'].includes(me.role));
+    const mine = D.siinsp.filter(i => !LIVE ? true : i.inspector === me.team_id || ['Principal Architect', 'Studio Administrator', 'Senior Architect', 'Project Architect'].includes(HA.tier(me.role)));
     const open = mine.filter(i => !['Submitted', 'Analysing', 'Analysed', 'Reviewed'].includes(i.status)).sort((a, b) => a.date.localeCompare(b.date));
     const done = mine.filter(i => !open.includes(i)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
     app().innerHTML = `<section class="ipad"><h1>Your inspections</h1>${!LIVE ? '<p class="idemo">Demo: this uses the demo workspace in this browser. Recordings stay on this device.</p>' : ''}

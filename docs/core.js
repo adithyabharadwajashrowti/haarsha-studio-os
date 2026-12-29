@@ -26,7 +26,7 @@
   // ---------- diagnostics: the last 50 problems, kept on this device only ----------
   // No record content, names, emails, phone numbers, tokens or file contents: just when, where and what kind of failure.
   const clean = m => String(m || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]').replace(/\+?\d[\d\s-]{7,}\d/g, '[number]').slice(0, 200);
-  HA.VERSION = 'v12 (2026-12-28, pass 4)';
+  HA.VERSION = 'v13 (2026-12-30, practice manual: roles, cover, drawing release)';
   // lookup tables are read with HA.own, so a value like "constructor" or "toString" from a record or the address bar
   // finds nothing instead of a built-in function
   HA.own = (o, k) => (o != null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined;
@@ -121,12 +121,12 @@
   HA.byRole = r => (DB.team.find(m => m.role === r) || {}).id || '';
   HA.P0 = () => HA.byRole('Principal Architect') || DB.team[0]?.id || '';          // the principal
   HA.ACC = () => HA.byRole('Accounts Manager') || HA.byRole('Studio Administrator') || HA.P0();
-  HA.liveBoss = () => ['Principal Architect', 'Studio Administrator'].includes(HA.member?.role);
+  HA.liveBoss = () => ['Principal Architect', 'Studio Administrator'].includes(HA.tier(HA.member?.role));
   HA.me = () => HA.person(DB.me) || DB.team[0];
-  HA.can = m => (HA.own(HA.PERM, HA.me().role) || ['overview', 'projects', 'calendar', 'tasks', 'documents', 'team']).includes(m);
-  HA.isBoss = () => ['Principal Architect', 'Studio Administrator'].includes(HA.me().role);
-  HA.canTeam = p => !p || HA.isBoss() || HA.me().role === 'Senior Architect' || (p.team || []).includes(DB.me);   // same rule as the database
-  HA.docVisible = d => d.access === 'Whole studio' || HA.isBoss() || (d.access === 'Project team' && (!d.pid || HA.proj(d.pid)?.team.includes(DB.me) || ['Senior Architect', 'Accounts Manager'].includes(HA.me().role)));
+  HA.can = m => (HA.own(HA.PERM, HA.tier(HA.me().role)) || ['overview', 'projects', 'calendar', 'tasks', 'documents', 'team']).includes(m);
+  HA.isBoss = () => ['Principal Architect', 'Studio Administrator'].includes(HA.tier(HA.me().role));
+  HA.canTeam = p => !p || HA.isBoss() || HA.tier(HA.me().role) === 'Senior Architect' || (p.team || []).includes(DB.me);   // same rule as the database
+  HA.docVisible = d => d.access === 'Whole studio' || HA.isBoss() || (d.access === 'Project team' && (!d.pid || HA.proj(d.pid)?.team.includes(DB.me) || ['Senior Architect', 'Accounts Manager'].includes(HA.tier(HA.me().role))));
 
   // ---------- icons ----------
   const IP = {

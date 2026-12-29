@@ -6,8 +6,8 @@
   const db = HA.db, esc = HA.esc, SI = HA.SI;
   const PM = ['Principal Architect', 'Studio Administrator', 'Senior Architect', 'Project Architect'];
   const DESIGN = PM.concat(['Junior Architect', 'Interior Designer', 'Drafting Team']);
-  const canRun = () => PM.includes(HA.me().role);
-  const canDraw = () => DESIGN.includes(HA.me().role);
+  const canRun = () => PM.includes(HA.tier(HA.me().role));
+  const canDraw = () => DESIGN.includes(HA.tier(HA.me().role));
   const live = () => HA.mode === 'live';
   const ui = pid => { HA.ui.si = HA.ui.si || {}; return HA.ui.si[pid] = HA.ui.si[pid] || { sub: 'ov', rv: 'pending', st: 'all', room: 'all', insp: 'all', evRoom: 'all', ba: '' }; };
   const P = pid => ({ rooms: db().sirooms.filter(r => r.pid === pid).sort((a, b) => (a.floor || '').localeCompare(b.floor || '') || a.k - b.k), tasks: db().sitasks.filter(t => t.pid === pid), insps: db().siinsp.filter(i => i.pid === pid).sort((a, b) => b.date.localeCompare(a.date)), evs: db().sievid.filter(e => e.pid === pid && !e.discarded), finds: db().sifind.filter(f => f.pid === pid), draws: db().sidraw.filter(d => d.pid === pid), mats: db().simat.filter(m => m.pid === pid) });

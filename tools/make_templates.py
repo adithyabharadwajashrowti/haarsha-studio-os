@@ -43,7 +43,14 @@ for name, cols in SHEETS:
         width = max(len(h), len(str(ex)) if ex is not None else 0, 14)
         s.column_dimensions[get_column_letter(j)].width = min(width + 4, 46)
         if opts:
-            dv = DataValidation(type='list', formula1='"' + ','.join(opts) + '"', allow_blank=True, showErrorMessage=False)
+            # Excel allows at most 255 characters in a typed-in list, so a long list goes on the hidden Lists sheet
+            if len(','.join(opts)) > 200 or any(',' in o for o in opts):
+                L = wb['Lists'] if 'Lists' in wb.sheetnames else wb.create_sheet('Lists')
+                L.sheet_state = 'hidden'; col = L.max_column + 1 if L.max_row > 1 or L['A1'].value else 1
+                for i, o in enumerate(opts, 1): L.cell(row=i, column=col, value=o)
+                cl = get_column_letter(col); src = f"Lists!${cl}$1:${cl}${len(opts)}"
+            else: src = '"' + ','.join(opts) + '"'
+            dv = DataValidation(type='list', formula1=src, allow_blank=True, showErrorMessage=False)
             s.add_data_validation(dv); dv.add(f'{get_column_letter(j)}{FIRST_DATA_ROW}:{get_column_letter(j)}{FIRST_DATA_ROW + 500}')
     s.cell(row=3, column=len(cols) + 1, value='← example, leave as is').font = Font(name=F, size=9, italic=True, color='A64B3C')
     s.row_dimensions[1].height = 30; s.row_dimensions[2].height = 30

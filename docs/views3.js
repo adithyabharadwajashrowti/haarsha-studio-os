@@ -23,7 +23,10 @@
     return { s: ['On track', 'At risk', 'Delayed'][lvl], lvl, reasons, fin, appr };
   };
   HA.healthPill = (p, h) => { h = h || HA.health(p); return h.lvl < 0 ? '' : `<span class="pill ${['ok', 'w', 'r'][h.lvl]}" data-h="${esc(h.lvl)}" title="${esc(h.reasons.join(' · ') || 'No issues')}">${h.s}</span>`; };
-  HA.lead = p => p ? ((Array.isArray(p.team) ? p.team : []).find(x => x !== HA.P0()) || p.principal || '') : '';
+  // Cover from the practice manual: while a cover is running (between its dates and not ended), the acting person leads
+  HA.coverOf = p => { const c = p && p.cover; if (!c || typeof c !== 'object' || !c.acting || c.ended) return null; const t = HA.today(); return (c.from && t < c.from) || (c.to && t > c.to) ? null : c; };
+  // who answers for the project: acting cover, then the named project lead, then the first team member who isn't the principal
+  HA.lead = p => p ? ((HA.coverOf(p) || {}).acting || p.projLead || (Array.isArray(p.team) ? p.team : []).find(x => x !== HA.P0()) || p.principal || '') : '';
 
   // ---------- action items ----------
   const PRI = ['Critical', 'High', 'Medium'];

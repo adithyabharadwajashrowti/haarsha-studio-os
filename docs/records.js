@@ -29,7 +29,12 @@
     }
     return r;
   };
-  HA.recShape = (c, id, data) => {
+  // Roles from the practice manual that share an existing role's rights. The person keeps their real title everywhere
+// it is shown; the database's my_role() returns the same tier (migration 0009), so app and rules always agree.
+HA.TIER = { 'Associate Architect': 'Senior Architect', 'Project Coordinator': 'Senior Architect', 'Site Architect': 'Project Architect',
+  'BIM / CAD Team': 'Drafting Team', '3D Visualiser': 'Drafting Team' };
+HA.tier = r => (typeof r === 'string' && Object.prototype.hasOwnProperty.call(HA.TIER, r)) ? HA.TIER[r] : r;
+HA.recShape = (c, id, data) => {
     if (c === 'meta') {                      // studio settings: known fields checked; the two lookup lists keep plain values only
       if (TY(data) !== 'o') return null;
       if (id === 'settings') return HA.SHAPES?._settings ? fixObj(data, HA.SHAPES._settings) : data;

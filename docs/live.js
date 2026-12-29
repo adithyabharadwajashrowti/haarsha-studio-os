@@ -9,7 +9,7 @@
   HA.mode = LIVE ? 'live' : 'demo';
 
   const BASE = ['data.js', 'site-data.js', 'data-extra.js', 'photos.js', 'shapes.js', 'records.js', 'net.js'];
-  const APP = ['core.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'importer.js', 'import-ui.js', 'ui.js', 'boot.js', 'theme.js', 'photo-ui.js', 'assistant.js', 'site.js', 'app.js', 'live-ui.js'];
+  const APP = ['core.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'practice.js', 'importer.js', 'import-ui.js', 'ui.js', 'boot.js', 'theme.js', 'photo-ui.js', 'assistant.js', 'site.js', 'app.js', 'live-ui.js'];
   const SB_CDN = 'vendor/supabase-2.119.2.js';   // pinned and served from this site (checked against the npm registry's sha512), not a floating CDN version
   const META = ['resolved', 'assigned', 'settings'];   // non-array values shared by the studio
   const LOCAL = ['read'];                              // per-person values kept in this browser
@@ -34,7 +34,7 @@
   };
   // project fees are stored apart from projects ("projfees"), so people without finance access never receive them
   const FIN = ['Principal Architect', 'Studio Administrator', 'Accounts Manager'];
-  const finOK = () => FIN.includes(HA.member?.role);
+  const finOK = () => FIN.includes(HA.tier(HA.member?.role));
   const pendingFee = {};
   const feeRow = {};   // the fee records as the server holds them, so other fields on them (such as an import's batch name) are kept
 
