@@ -26,7 +26,7 @@
   // ---------- diagnostics: the last 50 problems, kept on this device only ----------
   // No record content, names, emails, phone numbers, tokens or file contents: just when, where and what kind of failure.
   const clean = m => String(m || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]').replace(/\+?\d[\d\s-]{7,}\d/g, '[number]').slice(0, 200);
-  HA.VERSION = 'v13 (2026-12-30, practice manual: roles, cover, drawing release)';
+  HA.VERSION = 'v14 (2026-12-30, practice manual)';
   // lookup tables are read with HA.own, so a value like "constructor" or "toString" from a record or the address bar
   // finds nothing instead of a built-in function
   HA.own = (o, k) => (o != null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined;
@@ -49,11 +49,12 @@
   HA.stamp = () => istNow().slice(0, 16);
   const today = () => { const [y, m, d] = istNow().slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
   HA.today = () => HA.iso(today());
-  const pd = s => { if (!s) return null; const [a, b, c] = s.slice(0, 10).split('-').map(Number); return new Date(a, b - 1, c || 1); };
+  // a date from a record: 'YYYY-MM-DD…' text (or a Date). Anything else counts as no date instead of breaking the screen.
+  const pd = s => { if (s instanceof Date) return isNaN(s) ? null : new Date(s); if (typeof s !== 'string' || !/^\d{4}-\d{1,2}/.test(s)) return null; const [a, b, c] = s.slice(0, 10).split('-').map(Number); const d = new Date(a, b - 1, c || 1); return isNaN(d) ? null : d; };
   HA.pd = pd;
-  HA.days = s => s ? Math.round((pd(s) - today()) / 864e5) : 9999;
-  HA.fd = s => s ? pd(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—';
-  HA.fdy = s => s ? pd(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  HA.days = s => { const d = pd(s); return d ? Math.round((d - today()) / 864e5) : 9999; };
+  HA.fd = s => { const d = pd(s); return d ? d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—'; };
+  HA.fdy = s => { const d = pd(s); return d ? d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'; };
   HA.rel = s => { const d = HA.days(s); return d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d === -1 ? 'Yesterday' : d < 0 ? Math.abs(d) + ' days ago' : 'In ' + d + ' days'; };
   // files that a browser would run as a page (HTML, SVG, XML, scripts) are stored as plain downloads
   const ACTIVE_EXT = /\.(x?html?|shtml|svgz?|xml|xslt?|[mc]?js|php|swf|hta)$/i;
@@ -94,7 +95,7 @@
     const exp = DB.expenses.filter(e => e.pid === p.id), expenses = exp.reduce((a, e) => a + e.amt, 0), consult = exp.filter(e => e.cat === 'Consultants').reduce((a, e) => a + e.amt, 0);
     return { fee: p.fee || 0, invoiced, received, outstanding, expenses, consult, profit: received - expenses, toInvoice: Math.max(0, (p.fee || 0) - invoiced) };
   };
-  HA.state = p => p.stage === 'Completed' ? 'Completed' : p.stage === 'On Hold' ? 'On Hold' : p.stage === 'Archived' ? 'Archived' : (p.stage === 'New Inquiry' || p.stage === 'Initial Consultation' || HA.days(p.start) > 0) ? 'Upcoming' : 'Active';
+  HA.state = p => p.stage === 'Completed' ? 'Completed' : p.stage === 'On Hold' ? 'On Hold' : p.stage === 'Archived' ? 'Archived' : (['New Inquiry', 'Initial Consultation', 'Enquiry', 'Appointment'].includes(p.stage) || HA.days(p.start) > 0) ? 'Upcoming' : 'Active';
   HA.statePill = s => `<span class="pill ${({ Active: 'c', Upcoming: 'b', Completed: 'ok', 'On Hold': 'w', Archived: '' })[s]}">${s}</span>`;
   HA.progress = p => {
     if (p.stage === 'Completed') return 100;
@@ -291,7 +292,7 @@
     else {
       const yr = String(new Date().getFullYear()).slice(2), n = DB.projects.filter(x => x.code.includes('-' + yr + '-')).length + 1;
       const np = Object.assign({ id: HA.nid('p'), code: `HA-${yr}-${String(n).padStart(3, '0')}`, stages: DB.settings.defaultStages.slice(), hue: Math.floor(Math.random() * 360) }, o);
-      if (!np.end) { const d = HA.pd(np.start || HA.today()); d.setMonth(d.getMonth() + 12); np.end = HA.iso(d); }
+      if (!np.end) { const d = HA.pd(np.start) || HA.pd(HA.today()); d.setMonth(d.getMonth() + 12); np.end = HA.iso(d); }
       DB.projects.unshift(np); HA.act('project', 'New project created: ' + np.name, np.id);
       const c = HA.contact(np.client); if (c && c.cat === 'Prospective Client') c.cat = 'Existing Client';
       c?.history.unshift({ d: HA.today(), t: 'Project created: ' + np.name, by: DB.me });
@@ -324,11 +325,15 @@
       { k: 'title', l: 'Task title', req: 1, full: 1 }, { k: 'pid', l: 'Project', t: 'select', o: HA.oProj(), blank: 'Studio task (no project)' },
       { k: 'mid', l: 'Related milestone', t: 'select', o: DB.milestones.filter(m => !pid || m.pid === pid).map(m => [m.id, HA.prname(m.pid) + ': ' + m.name]), blank: 'None' },
       { k: 'who', l: 'Assigned to', t: 'select', o: HA.oTeam(), blank: 'Unassigned', def: DB.me }, { k: 'cat', l: 'Category', t: 'select', o: HA.TASK_CATS },
-      { k: 'pri', l: 'Priority', t: 'select', o: HA.PRI, def: 'Medium' }, { k: 'due', l: 'Due date', t: 'date', def: HA.today() },
-      { k: 'status', l: 'Status', t: 'select', o: HA.TASK_STATUS, def: 'To do' }, { k: 'desc', l: 'Description', t: 'textarea' }
+      { k: 'pri', l: 'Priority', t: 'select', o: HA.TASK_PRI, def: 'Medium' }, { k: 'due', l: t?.origDue && t.origDue !== t.due ? `Due date (originally ${HA.fd(t.origDue)})` : 'Due date', t: 'date', def: HA.today() },
+      { k: 'status', l: 'Status', t: 'select', o: HA.TASK_STATUS, def: 'To do' }, { k: 'reviewer', l: 'Reviewed by', t: 'select', o: HA.oTeam(), blank: 'No review needed' },
+      { k: 'est', l: 'Estimated hours', t: 'number' }, { k: 'actual', l: 'Actual hours', t: 'number' },
+      { k: 'dep', l: 'Waits for', t: 'select', o: DB.tasks.filter(x => x.id !== t?.id && !x.archived && x.status !== 'Done' && (!pid || x.pid === pid)).slice(0, 200).map(x => [x.id, x.title.slice(0, 70)]), blank: 'Nothing' },
+      { k: 'delay', l: 'Reason the deadline moved (if it did)', full: 1 }, { k: 'desc', l: 'Description', t: 'textarea' }
     ], t || preset, o => {
+      if (t && o.due !== t.due && !t.origDue) o.origDue = t.due;            // the original deadline stays visible
       if (t) { const was = t.status; Object.assign(t, o); if (was !== 'Done' && t.status === 'Done') HA.act('task', 'Task completed: ' + t.title, t.pid); }
-      else { const nt = Object.assign({ id: HA.nid('t'), subs: [], comments: [], archived: false, created: HA.today() }, o); DB.tasks.unshift(nt); HA.act('task', `Task assigned to ${HA.first(o.who) || 'nobody yet'}: ${o.title}`, o.pid); if (HA._pendingAssign) { DB.assigned[HA._pendingAssign] = { who: o.who, t: nt.id }; HA.logDecision?.(`Delegated to ${HA.first(o.who) || 'nobody yet'}: ${o.title}`); HA._pendingAssign = null; } }
+      else { const nt = Object.assign({ id: HA.nid('t'), subs: [], comments: [], archived: false, created: HA.today(), origDue: o.due, by: DB.me }, o); DB.tasks.unshift(nt); HA.act('task', `Task assigned to ${HA.first(o.who) || 'nobody yet'}: ${o.title}`, o.pid); if (HA._pendingAssign) { DB.assigned[HA._pendingAssign] = { who: o.who, t: nt.id }; HA.logDecision?.(`Delegated to ${HA.first(o.who) || 'nobody yet'}: ${o.title}`); HA._pendingAssign = null; } }
     }, { wide: 1, del: t ? () => { DB.tasks = DB.tasks.filter(x => x.id !== t.id); } : null });
   };
 
@@ -344,7 +349,7 @@
 
   HA.F.invoice = (inv, preset) => {
     const d = inv ? Object.assign({}, inv, { desc: inv.items[0]?.d, amt: inv.items[0]?.amt, sent: inv.sent ? 'Sent' : 'Draft' }) : Object.assign({ gst: DB.settings.gst, date: HA.today() }, preset);
-    if (!inv && !d.due) { const x = HA.pd(d.date); x.setDate(x.getDate() + 15); d.due = HA.iso(x); }
+    if (!inv && !d.due) { const x = HA.pd(d.date) || HA.pd(HA.today()); x.setDate(x.getDate() + 15); d.due = HA.iso(x); }
     HA.form(inv ? 'Edit invoice ' + inv.no : 'Generate invoice', [
       { k: 'pid', l: 'Project', t: 'select', o: HA.oProj(), blank: 'Choose project', req: 1 }, { k: 'cat', l: 'Income category', t: 'select', o: HA.INCOME_CATS },
       { k: 'date', l: 'Invoice date', t: 'date', req: 1 }, { k: 'due', l: 'Due date', t: 'date', req: 1 },

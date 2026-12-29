@@ -4,7 +4,7 @@
 // In DEMO mode these get sample records. In LIVE mode they start empty and fill from imports and WhatsApp.
 window.HA = window.HA || {};
 (function () {
-  HA.EXTRA_COLS = ['drawings', 'changes', 'questions', 'messages', 'groups', 'feestages', 'pcusage', 'pcdevices', 'sirooms', 'sitasks', 'siinsp', 'sievid', 'sifind', 'sidraw', 'simat'];
+  HA.EXTRA_COLS = ['drawings', 'changes', 'questions', 'messages', 'groups', 'feestages', 'pcusage', 'pcdevices', 'sirooms', 'sitasks', 'siinsp', 'sievid', 'sifind', 'sidraw', 'simat', 'moms', 'cdecisions', 'consults', 'materials', 'snags', 'timesheets', 'checklist', 'rates'];
   HA.DISC = ['Architectural', 'Structural', 'Electrical', 'Plumbing', 'Automation', 'HVAC', 'Interior', 'Landscape'];
   HA.CH_STEPS = ['Logged', 'Client confirmed', 'Drawings revised', 'Verified at site'];
   HA.FEE_STD = [ // standard stage-wise schedule offered when a project has none
@@ -129,7 +129,7 @@ window.HA = window.HA || {};
     HA.EXTRA_COLS.forEach(k => {
       if (Array.isArray(DB[k])) return;
       if (HA.mode === 'live') { DB[k] = []; return; }
-      ex = ex || HA.extraSeed(); DB[k] = ex[k];
+      ex = ex || HA.extraSeed(); DB[k] = Array.isArray(ex[k]) ? ex[k] : [];
     });
     // practice manual, demo only: each sample project gets a lead and a deputy, and one project has drawings at
     // each release stage. Runs once (a demo where someone has already named a lead is left alone).
@@ -141,12 +141,21 @@ window.HA = window.HA || {};
         if (T[1]) p.deputy = T[1];
       });
       const p = DB.projects.find(x => x.id === 'p2');
+      const d0 = new Date(); const day = n => { const d = new Date(d0); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
       if (p && Array.isArray(DB.drawings) && !DB.drawings.some(d => d.status)) {
-        const d0 = new Date(); const day = n => { const d = new Date(d0); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
         DB.drawings.push(
           { id: 'dw-pm1', pid: 'p2', no: 'A-013', title: 'Toilet details', disc: 'Architectural', rev: 'R00', author: 'u5', status: 'In progress', released: '', executed: '', recipients: [], note: '' },
           { id: 'dw-pm2', pid: 'p2', no: 'A-015', title: 'Door and window schedule', disc: 'Architectural', rev: 'R01', author: 'u5', checker: 'u3', sentBy: 'u5', status: 'In review', sentAt: day(-3) + 'T10:00', released: '', executed: '', recipients: [], note: '' },
           { id: 'dw-pm3', pid: 'p2', no: 'A-016', title: 'Flooring layout', disc: 'Architectural', rev: 'R02', author: 'u6', checker: 'u3', sentBy: 'u6', checkedBy: 'u3', checkedAt: day(-1) + 'T16:30', status: 'Approved', released: '', executed: '', recipients: [], note: '' });
+      }
+      // one of each register on the same project, so the demo shows them and their reminders
+      const add = (k, r) => { if (Array.isArray(DB[k]) && !DB[k].length) DB[k].push(r); };
+      if (p) {
+        add('moms', { id: 'mo-pm1', pid: 'p2', date: day(-2), kind: 'Site meeting', attendees: 'Vikram, civil contractor, client', points: 'Window opening in bedroom 2 to be corrected, contractor, Friday\nTile sample to be approved, client, Monday', issued: '', created: day(-2), by: 'u3' });
+        add('cdecisions', { id: 'de-pm1', pid: 'p2', what: 'Flooring tile for the living room', owner: 'Client', due: day(3), status: 'Pending', source: 'Site visit', drawing: 'A-016 R02', impact: 'Lead time 3 weeks', response: '', created: day(-4), by: 'u3' });
+        add('consults', { id: 'co-pm1', pid: 'p2', consultant: 'Structural', item: 'Terrace parapet reinforcement', sentRev: 'A-008 R01', sent: day(-9), due: day(-2), status: 'Sent', next: 'Escalate', created: day(-9), by: 'u3' });
+        add('materials', { id: 'ma-pm1', pid: 'p2', category: 'Flooring', spec: 'Vitrified tiles 600x600, matt', vendor: 'Tile House', qty: '180 sq m', rate: 85, lead: 21, needBy: day(24), selection: 'Complete', sample: 'Received', approval: 'Approved', procurement: 'Pending', created: day(-6), by: 'u4' });
+        add('snags', { id: 'sn-pm1', pid: 'p2', kind: 'Snag', item: 'Bedroom 2 window opening 50 mm short', location: 'First floor', contractor: 'Civil', pri: 'Critical', due: day(-1), status: 'Open', created: day(-3), by: 'u3' });
       }
     }
   };

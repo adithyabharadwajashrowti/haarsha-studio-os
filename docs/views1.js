@@ -168,7 +168,7 @@
   HA.A.calnav = el => { const v = +el.dataset.id, a = HA.ui.cal.anchor ? HA.pd(HA.ui.cal.anchor) : new Date(); if (!v) HA.ui.cal.anchor = ''; else { const step = HA.ui.cal.view === 'week' && location.hash === '#calendar' ? 7 : HA.ui.cal.view === 'day' && location.hash === '#calendar' ? 1 : 0; if (step) { a.setDate(a.getDate() + v * step); } else { a.setDate(1); a.setMonth(a.getMonth() + v); } HA.ui.cal.anchor = HA.iso(a); } HA.render(); };
 
   // ---------- project workspace ----------
-  const WTABS = [['overview', 'Overview'], ['client', 'Client'], ['design', 'Design development'], ['tasks', 'Tasks'], ['milestones', 'Milestones'], ['team', 'Team'], ['appts', 'Appointments'], ['visits', 'Site visits'], ['site', 'Site Intelligence'], ['changes', 'Site changes'], ['drawreg', 'Drawing register'], ['wa', 'WhatsApp'], ['docs', 'Documents'], ['fees', 'Fee schedule', 'finance'], ['finance', 'Financials', 'finance'], ['activity', 'Activity']];
+  const WTABS = [['overview', 'Overview'], ['client', 'Client'], ['design', 'Design development'], ['tasks', 'Tasks'], ['milestones', 'Milestones'], ['team', 'Team'], ['appts', 'Appointments'], ['visits', 'Site visits'], ['site', 'Site Intelligence'], ['changes', 'Site changes'], ['drawreg', 'Drawing register'], ['registers', 'Registers'], ['wa', 'WhatsApp'], ['docs', 'Documents'], ['fees', 'Fee schedule', 'finance'], ['finance', 'Financials', 'finance'], ['activity', 'Activity']];
   HA.V.project = id => {
     const D = db(), p = HA.proj(id); if (!p) return ph('Project not found', '<a href="#projects">Back to the tracker</a>');
     const tab = HA.ui.ws[id] || 'overview', c = HA.contact(p.client), pr = HA.progress(p), fin = HA.projFin(p);
@@ -245,7 +245,7 @@
   HA.A.task = el => {
     const D = db(), t = D.tasks.find(x => x.id === el.dataset.id); if (!t) return;
     HA.openPanel(`<p class="muted" style="margin:0">${esc(t.cat)}${t.pid ? ' · <a href="#p-' + t.pid + '" data-a="close">' + esc(HA.prname(t.pid)) + '</a>' : ' · Studio task'}</p><h2>${esc(t.title)}</h2>
-    <div class="facts" style="margin:14px 0"><div><span>Assigned</span>${esc(HA.pname(t.who))}</div><div><span>Due</span><span style="color:${HA.overdue(t) ? 'var(--red)' : ''}">${HA.fdy(t.due)}</span></div><div><span>Priority</span>${esc(t.pri)}</div><div><span>Milestone</span>${esc(D.milestones.find(m => m.id === t.mid)?.name || '—')}</div></div>
+    <div class="facts" style="margin:14px 0"><div><span>Assigned</span>${esc(HA.pname(t.who))}</div><div><span>Due</span><span style="color:${HA.overdue(t) ? 'var(--red)' : ''}">${HA.fdy(t.due)}</span></div><div><span>Priority</span>${esc(HA.priLabel(t.pri))}</div><div><span>Milestone</span>${esc(D.milestones.find(m => m.id === t.mid)?.name || '—')}</div></div>
     <div class="seg" role="group" aria-label="Status">${HA.TASK_STATUS.map(s => `<button data-a="tstat" data-id="${esc(t.id)}" data-s="${esc(s)}" aria-pressed="${t.status === s}">${s}</button>`).join('')}</div>
     ${t.desc ? `<p>${esc(t.desc)}</p>` : ''}
     <div class="sec"><h3>Subtasks</h3>${t.subs.map((s, i) => `<label class="chk ${s.done ? 'done' : ''}"><input type="checkbox" data-a="tsub" data-id="${esc(t.id)}" data-i="${esc(i)}" ${s.done ? 'checked' : ''}><span>${esc(s.t)}</span></label>`).join('')}<div class="row" style="margin-top:6px"><input id="tsubn" placeholder="Add a subtask" style="flex:1;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px" aria-label="New subtask"><button class="btn s" data-a="tsubadd" data-id="${esc(t.id)}">Add</button></div></div>

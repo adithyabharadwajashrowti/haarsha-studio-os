@@ -10,7 +10,7 @@ ROLES = ['Principal Architect', 'Studio Administrator', 'Associate Architect', '
 CATS = ['Residential', 'Interior Design', 'Commercial', 'Institutional', 'Landscape', 'Hospitality', 'Healthcare']
 CONTACT_CATS = ['Existing Client', 'Prospective Client', 'Property Owner', 'Developer', 'Consultant', 'Contractor', 'Vendor', 'Supplier', 'Business Partner']
 TASK_STATUS = ['To do', 'In progress', 'In review', 'Done']
-PRI = ['Low', 'Medium', 'High', 'Urgent']
+PRI = ['Low', 'Medium', 'High', 'Urgent', 'Planned']
 TASK_CATS = ['Architectural Design', 'Concept Development', 'Drafting', '3D Visualization', 'Interior Design', 'Documentation', 'Client Coordination',
              'Site Supervision', 'Consultant Coordination', 'Administration']
 INCOME_CATS = ['Architectural Consultancy Fees', 'Design Development Fees', 'Interior Design Fees', 'Project Management Fees', 'Site Supervision Fees',

@@ -239,11 +239,13 @@
 
   // ============================================================== Action Centre
   // opens the project on the tab the item is about
-  HA.A.ac_pmgo = el => { const pid = el.dataset.pid, tab = el.dataset.id; if (!HA.proj(pid)) return; HA.ui.ws = HA.ui.ws || {}; HA.ui.ws[pid] = ['team', 'drawreg'].includes(tab) ? tab : 'overview'; if (location.hash !== '#p-' + pid) location.hash = 'p-' + pid; else HA.render(); };
+  HA.A.ac_pmgo = el => { const pid = el.dataset.pid, tab = el.dataset.id; if (!HA.proj(pid)) return; HA.ui.ws = HA.ui.ws || {}; HA.ui.ws[pid] = ['team', 'drawreg', 'registers'].includes(tab) ? tab : 'overview'; if (location.hash !== '#p-' + pid) location.hash = 'p-' + pid; else HA.render(); };
   const base = HA.actionItems;
   HA.actionItems = () => {
     const X = base(), D = db(), R = D.resolved || {}, A = D.assigned || {};
-    const add = o => { const r = HA.own(R, o.key); if (r && (r === 'done' || HA.days(r) > 0)) return; o.asg = HA.own(A, o.key); X.push(o); };
+    // like every other rule: the principal and admin see all items, everyone else only their own
+    const boss = HA.isBoss(), me = D.me;
+    const add = o => { if (!boss && o.owner !== me) return; const r = HA.own(R, o.key); if (r && (r === 'done' || HA.days(r) > 0)) return; o.asg = HA.own(A, o.key); X.push(o); };
     const assoc = HA.byRole('Associate Architect') || HA.P0();
     D.projects.filter(p => !['Completed', 'On Hold', 'On hold', 'Not Proceeding'].includes(p.stage)).forEach(p => {
       if (!p.projLead || !p.deputy || p.deputy === p.projLead) add({ key: 'cov:' + p.id, cat: 'Team escalations', pri: 2, pid: p.id, owner: assoc,

@@ -9,7 +9,7 @@
   const CATS = ['Residential', 'Interior Design', 'Commercial', 'Institutional', 'Landscape', 'Hospitality', 'Healthcare'];
   const CONTACT_CATS = ['Existing Client', 'Prospective Client', 'Property Owner', 'Developer', 'Consultant', 'Contractor', 'Vendor', 'Supplier', 'Business Partner'];
   const TASK_STATUS = ['To do', 'In progress', 'In review', 'Done'];
-  const PRI = ['Low', 'Medium', 'High', 'Urgent'];
+  const PRI = ['Low', 'Medium', 'High', 'Urgent', 'Planned'];
   const TASK_CATS = ['Architectural Design', 'Concept Development', 'Drafting', '3D Visualization', 'Interior Design', 'Documentation', 'Client Coordination',
     'Site Supervision', 'Consultant Coordination', 'Administration'];
   const INCOME_CATS = ['Architectural Consultancy Fees', 'Design Development Fees', 'Interior Design Fees', 'Project Management Fees', 'Site Supervision Fees',
@@ -241,7 +241,7 @@
         fee: conv('Projects', n, asAmount, r['Total fee (₹)'], 'Total fee') || 0,
         start: conv('Projects', n, asDate, r['Start date'], 'Start date') || '',
         end: conv('Projects', n, asDate, r['Target completion'], 'Target completion') || '',
-        principal, team: [...new Set([lead, ...others])].filter(Boolean),
+        principal, team: [...new Set([lead, ...others])].filter(Boolean), projLead: lead || '',
         consultants: asText(r['Consultants']).split(',').map(x => x.trim()).filter(Boolean),
         priority: conv('Projects', n, P(PRI), r['Priority'], 'Priority') || 'Medium',
         stages: [...DEFAULT_STAGES], incomeCat: cat === 'Interior Design' ? 'Interior Design Fees' : 'Architectural Consultancy Fees',

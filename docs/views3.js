@@ -20,7 +20,10 @@
     appr.forEach(a => { const d = -HA.days(a.created); reasons.push(`Waiting ${d} day${d === 1 ? '' : 's'} for your approval: ${a.title}`); if (d > 3) lvl = Math.max(lvl, 1); });
     D.waits.filter(w => w.pid === p.id && !w.resolved).forEach(w => { const d = -HA.days(w.since); reasons.push(`Waiting ${d} days for the client: ${w.what.toLowerCase()}`); if (d > 5) lvl = Math.max(lvl, 1); });
     if (od.length) { reasons.push(`Fees overdue: ${HA.cr(odAmt)} for ${odDays} days`); if (odDays > 45) lvl = Math.max(lvl, 1); }
-    return { s: ['On track', 'At risk', 'Delayed'][lvl], lvl, reasons, fin, appr };
+    // the manual's names: Attention (a deadline near or a decision pending) and Critical (overdue or site affected);
+    // "Awaiting approval" when the only thing holding it up is a reply from the client, a consultant or an authority
+    const waitingOnly = lvl === 1 && reasons.length && reasons.every(r => /^Waiting /.test(r));
+    return { s: waitingOnly ? 'Awaiting approval' : ['On track', 'Attention', 'Critical'][lvl], lvl, reasons, fin, appr };
   };
   HA.healthPill = (p, h) => { h = h || HA.health(p); return h.lvl < 0 ? '' : `<span class="pill ${['ok', 'w', 'r'][h.lvl]}" data-h="${esc(h.lvl)}" title="${esc(h.reasons.join(' · ') || 'No issues')}">${h.s}</span>`; };
   // Cover from the practice manual: while a cover is running (between its dates and not ended), the acting person leads
@@ -43,7 +46,7 @@
     });
     D.projects.filter(p => HA.state(p) === 'Active').forEach(p => {
       const h = HA.health(p); if (h.lvl < 1) return; const ld = HA.lead(p);
-      add({ key: 'risk:' + p.id + ':' + h.lvl, cat: 'Project risks', pri: h.lvl === 2 ? 0 : 1, pid: p.id, owner: ld, what: `${p.name} is ${h.s.toLowerCase()}`, why: h.reasons.slice(0, 3).join('. ') + '.', who: `${HA.pname(ld)} leads the project`, action: h.lvl === 2 ? `Agree a recovery plan with ${HA.first(ld)}` : `Check in with ${HA.first(ld)}`, urgency: h.lvl === 2 ? 'Behind schedule now' : 'Could slip this month', btns: [['assign', 'Assign follow-up'], ['resolve', 'Acknowledge for a week']] });
+      add({ key: 'risk:' + p.id + ':' + h.lvl, cat: 'Project risks', pri: h.lvl === 2 ? 0 : 1, pid: p.id, owner: ld, what: `${p.name}: ${h.s.toLowerCase()}`, why: h.reasons.slice(0, 3).join('. ') + '.', who: `${HA.pname(ld)} leads the project`, action: h.lvl === 2 ? `Agree a recovery plan with ${HA.first(ld)}` : `Check in with ${HA.first(ld)}`, urgency: h.lvl === 2 ? 'Behind schedule now' : 'Could slip this month', btns: [['assign', 'Assign follow-up'], ['resolve', 'Acknowledge for a week']] });
     });
     D.waits.filter(w => !w.resolved && -HA.days(w.since) > 5 && HA.state(HA.proj(w.pid) || {}) !== 'On Hold').forEach(w => {
       const p = HA.proj(w.pid); if (!p) return;   // its project was deleted
@@ -57,7 +60,7 @@
     if (HA.can('finance')) D.invoices.forEach(i => { const t = HA.invT(i); if (t.status !== 'Overdue') return; const d = -HA.days(i.due);
       add({ key: 'inv:' + i.id, cat: 'Financial follow-ups', pri: d > 45 ? 0 : 1, pid: i.pid, owner: HA.ACC(), what: `${HA.inr(t.due)} unpaid for ${d} days`, why: `${i.no} to ${HA.cname(i.cid)} for ${HA.prname(i.pid)} (${i.items[0]?.d}). It is ${d > 45 ? 'now a cash-flow problem' : 'past its due date'}.`, who: `${HA.pname(HA.ACC())} (accounts) follows up`, action: d > 45 ? 'Call the client yourself' : 'Send a payment reminder', urgency: `Due ${HA.fdy(i.due)}`, btns: [['pay', 'Record payment', i.id], ['assign', 'Assign reminder']] }); });
     D.tasks.filter(t => !t.who && t.status !== 'Done' && !t.archived).forEach(t => add({ key: 'un:' + t.id, cat: 'Team escalations', pri: HA.days(t.due) <= 3 ? 1 : 2, pid: t.pid, owner: HA.P0(), what: `Nobody is assigned to “${t.title}”`, why: `${HA.prname(t.pid) || 'Studio task'}, due ${HA.rel(t.due).toLowerCase()}.`, who: 'Unassigned', action: 'Pick someone', urgency: `Due ${HA.fd(t.due)}`, btns: [['assigntask', 'Assign', t.id]] }));
-    D.tasks.filter(t => t.who && HA.overdue(t) && (t.pri === 'Urgent' || t.pri === 'High')).forEach(t => add({ key: 'miss:' + t.id, cat: 'Important deadlines', pri: t.pri === 'Urgent' ? 0 : 1, pid: t.pid, owner: t.who, what: `Missed deadline: ${t.title}`, why: `${t.pri} priority, ${-HA.days(t.due)} day${-HA.days(t.due) > 1 ? 's' : ''} late${t.pid ? ' on ' + HA.prname(t.pid) : ''}.`, who: HA.pname(t.who), action: 'Set a new date or reassign', urgency: 'Overdue', btns: [['task', 'Open task', t.id], ['assigntask', 'Reassign', t.id]] }));
+    D.tasks.filter(t => t.who && HA.overdue(t) && (t.pri === 'Urgent' || t.pri === 'High')).forEach(t => add({ key: 'miss:' + t.id, cat: 'Important deadlines', pri: t.pri === 'Urgent' ? 0 : 1, pid: t.pid, owner: t.who, what: `Missed deadline: ${t.title}`, why: `${HA.priLabel(t.pri)}, ${-HA.days(t.due)} day${-HA.days(t.due) > 1 ? 's' : ''} late${t.pid ? ' on ' + HA.prname(t.pid) : ''}.`, who: HA.pname(t.who), action: 'Set a new date or reassign', urgency: 'Overdue', btns: [['task', 'Open task', t.id], ['assigntask', 'Reassign', t.id]] }));
     D.milestones.filter(m => !m.done && HA.days(m.due) >= 0 && HA.days(m.due) <= 3).forEach(m => { const p = HA.proj(m.pid); if (!p) return; add({ key: 'ms:' + m.id, cat: 'Important deadlines', pri: 2, pid: m.pid, owner: HA.lead(p), what: `${m.name} is due ${HA.rel(m.due).toLowerCase()}`, why: `Milestone on ${p.name}. ${(() => { const T = D.tasks.filter(t => t.mid === m.id); return T.length ? `${T.filter(t => t.status === 'Done').length} of ${T.length} linked tasks done.` : 'No tasks linked.'; })()}`, who: HA.pname(HA.lead(p)), action: 'Confirm it will land', urgency: HA.fdy(m.due), btns: [['resolve', 'Confirmed']] }); });
     const out = boss ? I : I.filter(i => i.owner === me);
     return out.sort((a, b) => a.pri - b.pri || a.cat.localeCompare(b.cat));

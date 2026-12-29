@@ -24,6 +24,10 @@ window.HA = window.HA || {};
   HA.DOC_CATS = ['Client Briefs', 'Architectural Drawings', 'Floor Plans', 'Elevations', 'Sections', 'Structural Drawings', 'Interior Drawings', '3D Renders', 'Site Reports', 'Consultant Documents', 'Approvals', 'Contracts', 'Proposals', 'Invoices', 'Bills', 'Project Handover Documents'];
   HA.ACCESS = ['Whole studio', 'Project team', 'Principal and admin'];
   HA.PRI = ['Low', 'Medium', 'High', 'Urgent'];
+  // task priorities from the practice manual: stored values stay as they were, the screens show P1-P5
+  HA.TASK_PRI = [['Urgent', 'P1 Critical: site stoppage or critical issue (now)'], ['High', 'P2 High: urgent drawing or client commitment (24 hours)'],
+    ['Medium', 'P3 Medium: scheduled deliverable (3 days)'], ['Low', 'P4 Routine: documentation (7 days)'], ['Planned', 'P5 Planned: research and design development']];
+  HA.priLabel = v => ({ Urgent: 'P1 Critical', High: 'P2 High', Medium: 'P3 Medium', Low: 'P4 Routine', Planned: 'P5 Planned' })[v] || String(v || '');
 
   HA.seed = function () {
     const team = [

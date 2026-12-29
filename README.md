@@ -31,7 +31,7 @@ The app is the same in both modes, so the switch is one file.
 | `docs/site.js`, `docs/site-data.js`, `docs/site.css` | Site Intelligence: the project tab for rooms, workflows, inspections, AI findings, evidence, drawings, materials and reports. See `SITE-INTELLIGENCE.md`. |
 | `docs/inspect.html`, `docs/inspect.js` | The inspector's phone app: guided camera inspections that keep working offline. |
 | `supabase/migrations/0005_site_intelligence.sql` | Site Intelligence permissions, the Site Inspector role and private evidence storage. |
-| `supabase/migrations/0009_practice_manual.sql`, `docs/practice.js` | Practice manual, part 1: the new roles, project lead/deputy/cover and the drawing release checks. |
+| `supabase/migrations/0009_practice_manual.sql`, `docs/practice.js`, `docs/practice2.js` | Practice manual: roles, lead/deputy/cover, drawing release, registers, escalation ladder, manual mode, reports. |
 | `supabase/functions/site-analyze/` | The AI that reads inspection evidence, drawings and delivery challans. |
 | `templates/Studio OS - data templates.xlsx` | The workbook the studio fills in. |
 | `tools/import_studio.py` | Checks the filled workbook and loads it into the database. |
@@ -139,6 +139,34 @@ A drawing moves **In progress → In review → Approved → Issued**, and then 
 - Drawings issued before these checks count as issued and are locked the same way.
 
 The database enforces all of this (`0009_practice_manual.sql`), not just the screens.
+
+### Registers, reminders and reviews (practice manual part 2, `docs/practice2.js`)
+
+- **Registers tab** on every project:
+  - minutes of meetings (flagged if not issued within 24 hours);
+  - client decisions (follow-up after 3 days pending);
+  - consultant tracker (late submissions go to the Project Coordinator to request a revised date);
+  - materials and procurement (flagged when the order date has passed, given the lead time);
+  - snagging and handover (open snags, as-built set, manuals, acceptance);
+  - timesheets (each person records only their own hours);
+  - stage checklist (the manual's checks across 8 gates, copied with one click; "Not applicable" needs a reason).
+- **Tasks** use P1 Critical to P5 Planned, keep the original deadline visible when it moves, and record the reason, estimated and actual hours, a reviewer and what the task waits for.
+- **Escalation ladder:**
+  - the person doing the work is reminded 48 hours before and on the due day;
+  - 1 day overdue goes to the project lead;
+  - 3 days overdue goes to the Associate;
+  - 5 days overdue: the Associate reviews recovery and refers only reserved matters to the principal;
+  - P1 tasks go to the lead at once;
+  - blocked work and deadlines moved without a reason are flagged;
+  - reached fee stages create a billing check for Accounts.
+- **Practice manual mode** (Settings, principal or admin) gives new projects the 12 stages, the 10/15/15/10/25/10/10/5 fee split and folders 00 Administration to 17 Archive. Existing projects move one at a time from their Registers tab; the stage and fee triggers are mapped.
+- **Project health** uses the manual's words: On track, Attention, Critical, Awaiting approval, On hold, Completed.
+- **Reports:**
+  - Monthly performance (the manual's targets);
+  - Practice independence (cover readiness, issue quality, unassigned work);
+  - Timesheet hours;
+  - Hours and cost (finance roles only, from the hourly cost rates in Settings).
+- **Morning review:** the Action Centre opens with the manual's morning questions and counts for delivery, design, clients and commercial.
 
 ## How the data is stored
 Every record (a project, task, invoice, drawing…) is one row in `records`. The row is keyed by `collection` + `id`, and the record itself sits in `data` as JSON, in exactly the shape the app uses. So adding a field never needs a database change. `audit_log` keeps the before and after of every change, along with who made it.

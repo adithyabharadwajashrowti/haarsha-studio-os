@@ -90,12 +90,15 @@ with sync_playwright() as p:
 
     # ---- Action Centre
     E("""() => { const D = HA.db(); const p = D.projects.find(p => p.id === 'p3'); p.deputy = ''; const c = HA.proj('p2').cover; c.accepted = ''; c.at = '2026-01-01T09:00'; HA.save(); }""")
+    as_('u1')   # the principal sees every item; others see only their own (checked below)
     items = E("() => HA.actionItems().map(i => i.key + ' | ' + i.what)")
     check('Action Centre: a project with no deputy is flagged', any(i.startswith('cov:p3') for i in items), [i for i in items if i.startswith('cov')][:3])
     check('Action Centre: a cover nobody accepted is flagged to the acting person', any(i.startswith('cova:p2') for i in items))
     check('Action Centre: a drawing waiting more than 2 days for its check is flagged', any(i.startswith('dwc:dw-pm2') for i in items))
+    as_('u6'); mine = E("() => HA.actionItems().map(i => i.owner)")
+    check("a team member sees only their own items, not the project's cover or drawing alerts", all(o == 'u6' for o in mine), mine[:5])
     as_('u1'); E("() => { location.hash = 'actions'; HA.render(); }"); pg.wait_for_timeout(500)
-    click('[data-a="ac_pmgo"]'); check('its button opens the right project tab', E("() => location.hash.startsWith('#p-') && ['team','drawreg'].includes(HA.ui.ws[location.hash.slice(3)])"))
+    click('[data-a="ac_pmgo"]'); check('its button opens the right project tab', E("() => location.hash.startsWith('#p-') && ['team','drawreg','registers'].includes(HA.ui.ws[location.hash.slice(3)])"))
     check('no uncaught page errors, no broken panels', not errs and pg.locator('.failbox').count() == 0, errs)
     b.close()
 print(f'{sum(R)} passed, {len(R) - sum(R)} failed'); sys.exit(0 if all(R) else 1)

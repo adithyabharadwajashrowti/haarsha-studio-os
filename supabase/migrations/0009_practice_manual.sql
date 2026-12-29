@@ -178,9 +178,51 @@ grant execute on function public.dw_state(jsonb) to authenticated, service_role;
 drop trigger if exists drawing_release_guard on public.records;
 create trigger drawing_release_guard before insert or update or delete on public.records for each row execute function public.drawing_release_guard();
 
+-- 4. Registers from the practice manual (pages 4, 9-16): minutes of meetings, client decisions, consultant tracker,
+--    material and procurement tracker, snagging and handover, timesheets, the stage checklist, and hourly cost rates.
+--    Cost rates are salary information: finance roles only, like invoices and fee schedules.
+alter table public.records drop constraint if exists records_collection_known;
+alter table public.records add constraint records_collection_known check (collection in (
+  'approvals','waits','team','contacts','leads','projects','milestones','tasks','appts','visits','invoices','expenses',
+  'docs','templates','portfolio','campaigns','content','ideas','activity','drawings','changes','questions','messages',
+  'groups','feestages','pcusage','pcdevices','sirooms','sitasks','siinsp','sievid','sifind','sidraw','simat','meta','projfees',
+  'moms','cdecisions','consults','materials','snags','timesheets','checklist','rates')) not valid;
+
+create or replace function public.can_read(col text) returns boolean language sql stable set search_path = public, pg_temp as $$
+  select case
+    when public.my_role() is null then false
+    when col in ('invoices','expenses','feestages','projfees','rates') then public.my_role() in ('Principal Architect','Studio Administrator','Accounts Manager')
+    when col in ('pcusage','pcdevices') then public.is_boss()
+    when col in ('leads','campaigns','content','ideas') then public.can_see_pipeline()
+    else true
+  end $$;
+create or replace function public.can_write(col text) returns boolean language sql stable set search_path = public, pg_temp as $$
+  select case
+    when public.my_role() is null then false
+    when col in ('invoices','expenses','feestages','projfees') then public.my_role() in ('Principal Architect','Studio Administrator','Accounts Manager')
+    when col = 'rates' then public.is_boss()
+    when col in ('pcusage','pcdevices','team','groups') then public.is_boss()
+    when col in ('leads','campaigns','content','ideas') then public.can_see_pipeline()
+    else true
+  end $$;
+-- a timesheet line is the person's own: only they (or the principal/admin) write it
+create or replace function public.timesheet_guard() returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  if coalesce(new.collection, old.collection) <> 'timesheets' or auth.uid() is null or public.is_boss() then return coalesce(new, old); end if;
+  if (tg_op <> 'INSERT' and old.data ->> 'who' is distinct from public.my_team_id()) or (tg_op <> 'DELETE' and new.data ->> 'who' is distinct from public.my_team_id()) then
+    raise exception 'You can only record your own hours' using errcode = '42501';
+  end if;
+  return coalesce(new, old);
+end $$;
+revoke execute on function public.timesheet_guard() from public, anon, authenticated;
+drop trigger if exists timesheet_guard on public.records;
+create trigger timesheet_guard before insert or update or delete on public.records for each row execute function public.timesheet_guard();
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- UNDO (returns to 0008):
 -- drop trigger if exists drawing_release_guard on public.records; drop trigger if exists project_lead_guard on public.records;
 -- drop function if exists public.drawing_release_guard(); drop function if exists public.project_lead_guard(); drop function if exists public.dw_state(jsonb);
+-- drop trigger if exists timesheet_guard on public.records; drop function if exists public.timesheet_guard();
+-- re-run 0008's records_collection_known, can_read and can_write (after removing any records in the new collections).
 -- then re-run my_role() from 0006 (with "set search_path = public, pg_temp") and the members_role_check from 0005.
 -- Members already given one of the five new roles must be moved to an existing role first, or the old check fails.

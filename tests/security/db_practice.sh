@@ -86,5 +86,21 @@ setd '{"id":"dpm","pid":"ppm","no":"A-001","title":"Site plan","rev":"R02","rele
 r=$(as 15 "$(upd '{"title":"Edited old drawing"}')"); denied "$r" && ok "a drawing issued before these checks is locked the same way" || no "legacy edit" "$r"
 r=$(as anon "$(upd '{"title":"x"}')"); echo "$r" | grep -q updated && no "signed-out edit" "$r" || ok "signed out: no access to drawings"
 
-q "delete from public.records where id in ('ppm','pother','dpm','dpm2','dpm3','tpm1','tpm2')"
+# ---- registers, timesheets and cost rates (0009 section 4)
+setp "$PRJ"
+for c in moms cdecisions consults materials snags checklist; do
+  r=$(as 2 "insert into public.records(collection,id,data) values ('$c','r-$c','{\"id\":\"r-$c\",\"pid\":\"ppm\"}') returning 'ok'"); echo "$r" | grep -q ok || no "register $c accepted" "$r"
+done; ok "the six registers are accepted as known collections for a team member"
+q "insert into public.records(collection,id,data) values ('rates','rate-tm-j','{\"id\":\"rate-tm-j\",\"who\":\"tm-j\",\"perHour\":900}') on conflict do nothing"
+r=$(as 2 "select count(*) from public.records where collection='rates'"); [ "$(echo $r)" = 0 ] && ok "hourly cost rates are hidden from a junior" || no "jr reads rates" "$r"
+r=$(as 10 "select count(*) from public.records where collection='rates'"); [ "$(echo $r)" = 0 ] && ok "…and from an Associate" || no "assoc reads rates" "$r"
+r=$(as 3 "select count(*) from public.records where collection='rates'"); [ "$(echo $r)" = 1 ] && ok "accounts can read hourly cost rates" || no "acc reads rates" "$r"
+r=$(as 3 "update public.records set data = data || '{\"perHour\":1}' where collection='rates' returning 'changed'"); ! echo "$r" | grep -q changed && ok "…but only the principal or admin can change them" || no "acc writes rates" "$r"
+r=$(as 1 "update public.records set data = data || '{\"perHour\":950}' where collection='rates' returning 'changed'"); echo "$r" | grep -q changed && ok "the principal can set a rate" || no "boss writes rates" "$r"
+r=$(as 2 "insert into public.records(collection,id,data) values ('timesheets','ts1','{\"id\":\"ts1\",\"pid\":\"ppm\",\"who\":\"tm-j\",\"hours\":6}') returning 'ok'"); echo "$r" | grep -q ok && ok "a person records their own hours" || no "own hours" "$r"
+r=$(as 2 "insert into public.records(collection,id,data) values ('timesheets','ts2','{\"id\":\"ts2\",\"pid\":\"ppm\",\"who\":\"tm-drf\",\"hours\":12}')"); denied "$r" && ok "…but not someone else's" || no "others hours" "$r"
+q "insert into public.records(collection,id,data) values ('timesheets','ts3','{\"id\":\"ts3\",\"pid\":\"ppm\",\"who\":\"tm-drf\",\"hours\":4}') on conflict do nothing"
+r=$(as 2 "update public.records set data = data || '{\"who\":\"tm-j\",\"hours\":40}' where collection='timesheets' and id='ts3'"); denied "$r" && ok "…and can't take over or change another person's time entry" || no "steal entry" "$r"
+r=$(as 2 "insert into public.records(collection,id,data) values ('unknowns','u1','{\"id\":\"u1\"}')"); denied "$r" && ok "an unknown collection is still refused" || no "unknown col" "$r"
+q "delete from public.records where id in ('ppm','pother','dpm','dpm2','dpm3','tpm1','tpm2','rate-tm-j','ts3','r-moms','r-cdecisions','r-consults','r-materials','r-snags','r-checklist')"
 echo "$P passed, $F failed"; [ $F = 0 ]

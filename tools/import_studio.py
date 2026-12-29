@@ -193,7 +193,7 @@ def build(data, rep):
                          'fee': conv('Projects', n, as_amount, r.get('Total fee (₹)'), 'Total fee') or 0,
                          'start': conv('Projects', n, as_date, r.get('Start date'), 'Start date') or '',
                          'end': conv('Projects', n, as_date, r.get('Target completion'), 'Target completion') or '',
-                         'principal': principal, 'team': [x for x in dict.fromkeys([lead] + others) if x],
+                         'principal': principal, 'team': [x for x in dict.fromkeys([lead] + others) if x], 'projLead': lead or '',
                          'consultants': [x.strip() for x in as_text(r.get('Consultants')).split(',') if x.strip()],
                          'priority': conv('Projects', n, lambda v: pick(v, PRI), r.get('Priority'), 'Priority') or 'Medium',
                          'stages': list(DEFAULT_STAGES), 'incomeCat': 'Interior Design Fees' if cat == 'Interior Design' else 'Architectural Consultancy Fees',

@@ -176,12 +176,12 @@
     const dates = [...new Set(D.pcusage.map(r => r.date))].sort();
     if (!dates.length) return ph('Office PCs', 'Daily, weekly and monthly reports of how each office PC is used.') + `<div class="card"><h2>No PC data yet</h2><p>Once the monitoring tool is installed on the office PCs, each person's daily app and website usage appears here: work apps, WhatsApp, Instagram and others, with login and logout times.</p><p class="note">Staff are told in writing that office PCs are monitored.</p></div>`;
     const last = dates[dates.length - 1], n = HA.own({ day: 1, week: 7, month: 30 }, u.per);
-    const from = HA.iso(new Date(HA.pd(last).getTime() - (n - 1) * 864e5));
+    const from = HA.iso(new Date((HA.pd(last) || HA.pd(HA.today())).getTime() - (n - 1) * 864e5));
     const R = D.pcusage.filter(r => r.date >= from && r.date <= last && (u.who === 'all' || r.who === u.who));
     const S = sumApps(R), people = [...new Set(R.map(r => r.who))];
     const per = people.map(w => { const rr = R.filter(r => r.who === w), s = sumApps(rr), days = rr.length; return { w, days, s, first: rr.reduce((a, r) => a + toMin(r.first), 0) / days, lastT: rr.reduce((a, r) => a + toMin(r.last), 0) / days }; }).sort((a, b) => (a.s.c.Work / a.s.tot) - (b.s.c.Work / b.s.tot));
     const workPct = S.tot ? Math.round(S.c.Work / S.tot * 100) : 0, days = new Set(R.map(r => r.date)).size || 1;
-    const trend = dates.filter(d => d >= HA.iso(new Date(HA.pd(last).getTime() - 29 * 864e5))).map(d => { const s = sumApps(D.pcusage.filter(r => r.date === d && (u.who === 'all' || r.who === u.who))); return [HA.fd(d), s.tot ? Math.round(s.c.Work / s.tot * 100) : 0]; });
+    const trend = dates.filter(d => d >= HA.iso(new Date((HA.pd(last) || HA.pd(HA.today())).getTime() - 29 * 864e5))).map(d => { const s = sumApps(D.pcusage.filter(r => r.date === d && (u.who === 'all' || r.who === u.who))); return [HA.fd(d), s.tot ? Math.round(s.c.Work / s.tot * 100) : 0]; });
     const label = HA.own({ day: HA.fdy(last), week: `${HA.fd(from)} to ${HA.fd(last)}`, month: `${HA.fd(from)} to ${HA.fd(last)}` }, u.per);
     return ph('Office PCs', 'How the studio\'s PCs are used: work apps, WhatsApp, social media, and login times.', `<button class="btn g" data-a="pccsv">Copy as CSV</button>`) +
     `<div class="tools"><div class="seg" role="group" aria-label="Period">${[['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(([k, l]) => `<button data-a="pcper" data-id="${esc(k)}" aria-pressed="${u.per === k}">${l}</button>`).join('')}</div><select id="pcwho" aria-label="Person"><option value="all">Whole team</option>${[...new Set(D.pcusage.map(r => r.who))].map(w => `<option value="${esc(w)}"${u.who === w ? ' selected' : ''}>${esc(HA.pname(w))}</option>`).join('')}</select><span class="note">${label}</span></div>
