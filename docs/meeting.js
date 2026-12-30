@@ -116,7 +116,7 @@
   const revCount = (p, no) => db().drawings.filter(d => d && d.pid === p.id && d.no === no).length - 1;
   const lastIssue = L => L.map(d => txt(d.released)).filter(Boolean).sort().pop() || '';
   HA.pkgState = (p, k) => {
-    const L = curDw(p).filter(d => d.pkg === k.id), done = L.filter(d => HA.dwState(d) === 'Issued');
+    const nos = arr(k.nos), L = curDw(p).filter(d => d.pkg === k.id || nos.includes(d.no)), done = L.filter(d => HA.dwState(d) === 'Issued');
     const complete = L.length > 0 && done.length === L.length;
     return { L, done, complete, since: complete ? lastIssue(done) : '', handed: k.handover?.date || '', needsOpen: objs(k.needs).filter(n => !n.done) };
   };
@@ -165,7 +165,7 @@
       const have = new Set(db().drawings.filter(d => d.pid === p.id).map(d => d.no));
       let n = 0;
       t.rows.filter(r => r.t <= ty).forEach(r => {
-        if (have.has(r.no)) { db().drawings.filter(d => d.pid === p.id && d.no === r.no && !d.pkg && HA.dwState(d) !== 'Issued').forEach(d => { d.pkg = 'pk' + (r.pkg + 1); }); return; }
+        if (have.has(r.no)) { const k = p.pkgs[r.pkg]; k.nos = arr(k.nos).concat(r.no); return; }   // already in the register (issued or not): counted in its package by number
         db().drawings.push({ id: HA.nid('dw'), pid: p.id, no: r.no, title: r.title, disc: r.disc, rev: 'R00', author: '', status: 'In progress', released: '', executed: '', recipients: [], note: '', planned: true, pkg: 'pk' + (r.pkg + 1) }); n++;
       });
       if (fin && arr(o.mkfee).length) {
@@ -245,5 +245,131 @@
       else if (hb && u >= hb * 0.8) add({ key: `hrs80:${p.id}:${hb}`, cat: 'Team', pri: 3, pid: p.id, owner: HA.lead(p), what: `${p.name} has used ${Math.round(u / hb * 100)}% of its hours`, why: `${u} of ${hb} planned hours recorded.`, who: HA.pname(HA.lead(p)), action: 'Plan the remaining work', urgency: Math.round(u / hb * 100) + '%', btns: [['pmgo', 'Open the registers', 'registers']] });
     });
     return X;
+  };
+})();
+
+// Part 3: project chat where tagging someone (@Name) gives them a ticket; the one-screen "Client call" view for
+// answering a client from anywhere; the client document checklist; what others approved, for the principal.
+(function () {
+  const esc = HA.esc, db = () => HA.db(), T = () => HA.today();
+  const arr = v => Array.isArray(v) ? v : [];
+  const objs = v => arr(v).filter(x => x && typeof x === 'object' && !Array.isArray(x));
+  const txt = v => (v == null ? '' : String(v));
+  const tomorrow = () => { const d = HA.pd(T()); d.setDate(d.getDate() + 1); return HA.iso(d); };
+  const people = p => [...new Set([...arr(p.team), HA.lead(p), p.deputy, p.principal, HA.P0()].filter(Boolean))].filter(id => db().team.some(m => m.id === id));
+
+  // ============================================================== project chat and tickets
+  const TSTATE = { 'To do': 'Open', 'In progress': 'Seen', Done: 'Done' };
+  HA.chatMentions = (text, p) => {        // @First or @First Last, matched to the team (longest name first)
+    const T0 = db().team.slice().sort((a, b) => b.name.length - a.name.length), low = ' ' + text.toLowerCase(), found = [];
+    T0.forEach(m => { const full = m.name.toLowerCase(), first = full.split(' ')[0]; if (low.includes('@' + full) || new RegExp('@' + first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z])').test(low)) found.push(m.id); });
+    return [...new Set(found)];
+  };
+  HA.WS.chat = p => {
+    const D = db(), me = D.me, M = objs(D.messages).filter(m => m.pid === p.id && m.kind === 'chat').sort((a, b) => txt(a.at).localeCompare(txt(b.at))).slice(-200);
+    const tk = id => D.tasks.find(t => t.id === id);
+    const row = m => {
+      const tickets = arr(m.tickets).map(tk).filter(Boolean);
+      const tl = tickets.map(t => { const s = TSTATE[t.status] || t.status, mine = t.who === me && t.status !== 'Done';
+        return `<span class="pill ${s === 'Done' ? 'ok' : s === 'Seen' ? '' : 'w'}">${esc(HA.first(t.who))}: ${esc(s)}</span>${mine ? ` ${t.status === 'To do' ? `<button class="btn s g" data-a="tkseen" data-id="${esc(t.id)}">Seen</button>` : ''}<button class="btn s" data-a="tkdone" data-id="${esc(t.id)}">Done</button>` : ''}`; }).join(' ');
+      return `<li style="display:block;padding:10px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between"><b style="font-weight:500">${esc(HA.pname(m.from))}</b><small class="muted">${esc(txt(m.at).replace('T', ' '))}</small></div><div style="white-space:pre-wrap;margin:4px 0">${esc(m.text)}</div>${tl ? `<div class="row" style="gap:6px">${tl}</div>` : ''}</li>`;
+    };
+    const open = D.tasks.filter(t => t.pid === p.id && t.ticket && t.status !== 'Done' && !t.archived);
+    return `<div class="card"><h2>Project chat <small class="note">${open.length} open ticket${open.length === 1 ? '' : 's'}</small></h2>
+      <p class="note" style="margin-top:0">Coordinate the project here instead of WhatsApp. Tag someone with @ and their name, or tick them below: they get a ticket that stays open until they mark it done, and an unanswered ticket moves up to the project lead and then the principal.</p>
+      <ul class="list" style="max-height:480px;overflow:auto">${M.map(row).join('') || '<li class="empty">No messages yet.</li>'}</ul>
+      <div style="margin-top:12px"><textarea id="chatmsg" rows="3" maxlength="2000" placeholder="Write a message. Tag people with @, for example @${esc(HA.first(HA.lead(p)) || 'Name')}" aria-label="Message" style="width:100%;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:10px"></textarea>
+      <div class="row" style="margin-top:6px;flex-wrap:wrap;gap:8px"><span class="note">Tag:</span>${people(p).filter(id => id !== me).map(id => `<label class="note" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" class="chattag" value="${esc(id)}"> ${esc(HA.first(id))}</label>`).join('')}
+      <button class="btn s" data-a="chatsend" data-id="${esc(p.id)}" style="margin-left:auto">Send</button></div></div></div>`;
+  };
+  HA.A.chatsend = el => {
+    const p = HA.proj(el.dataset.id), box = HA.$('chatmsg'), text = txt(box?.value).trim().slice(0, 2000); if (!p || !text) return;
+    const D = db(), me = D.me, ids = [...new Set([...HA.chatMentions(text, p), ...[...document.querySelectorAll('.chattag:checked')].map(x => x.value)])].filter(id => id !== me && D.team.some(m => m.id === id));
+    const mid = HA.nid('msg'), tickets = ids.map(who => {
+      const t = { id: HA.nid('t'), title: `${HA.first(me)}: ${text.replace(/\s+/g, ' ').slice(0, 70)}${text.length > 70 ? '…' : ''}`, desc: text, pid: p.id, mid: '', who, pri: 'High', due: tomorrow(), origDue: tomorrow(),
+        status: 'To do', cat: 'Coordination', subs: [], comments: [], archived: false, created: T(), by: me, ticket: mid };
+      D.tasks.unshift(t); return t.id;
+    });
+    D.messages.push({ id: mid, pid: p.id, at: HA.stamp(), from: me, text, kind: 'chat', tag: ids.length ? 'ticket' : '', ref: '', mentions: ids, tickets });
+    if (ids.length) HA.act('task', `${HA.first(me)} tagged ${ids.map(HA.first).join(', ')} in the project chat`, p.id);
+    HA.save(); HA.render(); HA.toast(ids.length ? `Sent. ${ids.length} ticket${ids.length > 1 ? 's' : ''} raised.` : 'Sent');
+  };
+  const tkSet = (el, status) => { const t = db().tasks.find(x => x.id === el.dataset.id); if (!t || t.who !== db().me) return; t.status = status; if (status === 'Done') t.doneAt = HA.stamp(); else t.seenAt = HA.stamp(); HA.save(); HA.render(); };
+  HA.A.tkseen = el => tkSet(el, 'In progress');
+  HA.A.tkdone = el => tkSet(el, 'Done');
+  const notifs0 = HA.notifs;
+  HA.notifs = () => {
+    const N = notifs0(), me = db().me;
+    db().tasks.filter(t => t.ticket && t.who === me && t.status === 'To do').forEach(t => N.unshift({ k: 'tk' + t.id, t: 'Tagged: ' + t.title, s: HA.prname(t.pid) + ' · project chat', h: 'p-' + t.pid, o: -1 }));
+    return N;
+  };
+
+  // ============================================================== client documents checklist (DRAFT list until Harsha's docket)
+  HA.CDOC_TPL = ['Sale deed or title document', 'Khata certificate and extract', 'Latest property tax receipt', 'Encumbrance certificate', 'Survey sketch or plot measurements',
+    'Approved layout or sanctioned plan (if any)', 'Soil test report', 'Electricity and water connection details', 'Society or association NOC (apartments)', 'Client contact and billing details'];
+  const cdocs = p => objs(p.cdocs);
+  HA.A.cdocsetup = el => { const p = HA.proj(el.dataset.id); if (!p || cdocs(p).length) return; p.cdocs = HA.CDOC_TPL.map(t => ({ t, got: '' })); HA.act('project', 'Client document checklist started', p.id); HA.save(); HA.render(); };
+  HA.A.cdoc = el => { const p = HA.proj(el.dataset.id), d = cdocs(p)[+el.dataset.k]; if (!d) return; d.got = el.checked ? T() : ''; d.by = db().me; HA.save(); HA.render(); };
+  HA.A.cdocadd = el => { const p = HA.proj(el.dataset.id), v = txt(HA.$('cdocnew')?.value).trim().slice(0, 120); if (!p || !v) return; p.cdocs = cdocs(p).concat([{ t: v, got: '' }]); HA.save(); HA.render(); };
+
+  // ============================================================== client call: answer a client in a minute, from anywhere
+  HA.WS.call = p => {
+    const D = db(), c = HA.contact(p.client), fin = HA.can('finance'), team = HA.canTeam(p);
+    const P = objs(p.pkgs), handed = P.filter(k => k.handover), issued = D.drawings.filter(d => d && d.pid === p.id && HA.dwState(d) === 'Issued').sort((a, b) => txt(b.released).localeCompare(txt(a.released)));
+    const li = (a, b, warn) => `<li><span>${a}</span><small${warn ? ' style="color:var(--red)"' : ''}>${b}</small></li>`;
+    const since = d => d ? (HA.days(d) < 0 ? -HA.days(d) + ' days' : 'today') : '';
+    // delivered
+    const dl = handed.map(k => li(`<b style="font-weight:500">${esc(k.name)}</b> handed over by ${esc(k.handover.via)} to ${esc(k.handover.to)}`, HA.fd(k.handover.date)))
+      .concat(issued.slice(0, 8).map(d => li(`${esc(d.no)} ${esc(d.title)} <small>${esc(d.rev)}${d.purpose ? ' · ' + esc(d.purpose) : ''}</small>`, `issued ${HA.fd(d.released)}${objs(d.recipients).some(r => !r.ack) ? ' · receipt not confirmed' : ''}`)));
+    // waiting on the client
+    const wc = [];
+    P.forEach(k => objs(k.needs).filter(n => !n.done).forEach(n => wc.push(li(`Decide: ${esc(n.t)} <small>(before ${esc(k.name)})</small>`, ''))));
+    objs(D.cdecisions).filter(x => x.pid === p.id && x.owner === 'Client' && (!x.status || x.status === 'Pending')).forEach(x => wc.push(li(`Decision: ${esc(x.what)}`, x.due ? 'needed by ' + HA.fd(x.due) : '', x.due && HA.days(x.due) < 0)));
+    cdocs(p).filter(d => !d.got).forEach(d => wc.push(li(`Document: ${esc(d.t)}`, 'not received')));
+    objs(D.waits).filter(w => w.pid === p.id && !w.resolved).forEach(w => wc.push(li(esc(w.what), 'since ' + HA.fd(w.since), HA.days(w.since) < -7)));
+    if (fin) D.invoices.filter(i => i.pid === p.id).forEach(i => { const x = HA.invT(i); if (x.due > 0) wc.push(li(`Payment: invoice ${esc(i.no)} ${HA.inr(x.due)}`, x.status === 'Overdue' ? 'overdue since ' + HA.fd(i.due) : 'due ' + HA.fd(i.due), x.status === 'Overdue')); });
+    // waiting on us
+    const open = D.tasks.filter(t => t.pid === p.id && t.status !== 'Done' && !t.archived).sort((a, b) => txt(a.due).localeCompare(txt(b.due)));
+    const wu = open.slice(0, 12).map(t => li(`${esc(t.title)} <small>${esc(HA.first(t.who))}${t.ticket ? ' · ticket' : ''}</small>`, t.due ? (HA.days(t.due) < 0 ? 'overdue ' + -HA.days(t.due) + ' days' : 'due ' + HA.fd(t.due)) : '', t.due && HA.days(t.due) < 0));
+    const next = P.find(k => !HA.pkgState(p, k).complete);
+    if (next) { const s = HA.pkgState(p, next), left = s.L.filter(d => HA.dwState(d) !== 'Issued'); if (left.length) wu.unshift(li(`<b style="font-weight:500">${esc(next.name)}</b>: ${left.length} drawing${left.length > 1 ? 's' : ''} still to issue <small>(${left.slice(0, 4).map(d => esc(d.no)).join(', ')}${left.length > 4 ? '…' : ''})</small>`, `${s.done.length} of ${s.L.length} done`)); }
+    // conversation log
+    const H = objs(c?.history).slice(0, 12);
+    const chk = cdocs(p).length ? `<ul class="list">${cdocs(p).map((d, k) => `<li><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-a="cdoc" data-id="${esc(p.id)}" data-k="${k}"${d.got ? ' checked' : ''}${team ? '' : ' disabled'}> ${esc(d.t)}</label><small>${d.got ? 'received ' + HA.fd(d.got) : ''}</small></li>`).join('')}</ul>${team ? `<div class="row" style="margin-top:6px"><input id="cdocnew" placeholder="Add a document" aria-label="Add a document" style="flex:1;min-height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px"><button class="btn s g" data-a="cdocadd" data-id="${esc(p.id)}">Add</button></div>` : ''}`
+      : `<p class="note">Track the documents the client has to give the studio.</p>${team ? `<button class="btn s" data-a="cdocsetup" data-id="${esc(p.id)}">Start the checklist</button>` : ''}`;
+    return `<div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><div><h2 style="margin:0">${esc(c?.name || 'Client')}</h2><div class="note">${c?.phone ? `<a href="tel:${esc(txt(c.phone).replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : ''}${c?.email ? ' · ' + esc(c.email) : ''} · Lead: ${esc(HA.pname(HA.lead(p)))}${H[0] ? ' · last contact ' + HA.fd(H[0].d) : ''}</div></div>${c ? `<button class="btn s" data-a="callnote" data-id="${esc(p.id)}">Add call note</button>` : ''}</div></div>
+      <div class="grid g2">
+      <div class="card"><h2>Delivered to the client</h2><ul class="list">${dl.join('') || '<li class="empty">Nothing issued yet.</li>'}</ul></div>
+      <div class="card"><h2>Waiting on the client <small class="note">${wc.length}</small></h2><ul class="list">${wc.join('') || '<li class="empty">Nothing pending from the client.</li>'}</ul></div>
+      <div class="card"><h2>Waiting on us <small class="note">${open.length} open</small></h2><ul class="list">${wu.join('') || '<li class="empty">Nothing open.</li>'}</ul></div>
+      <div class="card"><h2>Conversations</h2><ul class="list">${H.map(h => li(esc(h.t), `${HA.fd(h.d)} · ${esc(HA.first(h.by))}`)).join('') || '<li class="empty">No calls or meetings logged.</li>'}</ul></div>
+      <div class="card"><h2>Client documents</h2>${chk}</div></div>`;
+  };
+  HA.A.callnote = el => {
+    const p = HA.proj(el.dataset.id), c = HA.contact(p?.client); if (!c) return;
+    HA.form('Call note: ' + c.name, [{ k: 'type', l: 'Type', t: 'select', o: ['Call', 'Meeting', 'WhatsApp', 'Site visit', 'Email'], def: 'Call', req: 1 }, { k: 'what', l: 'What was said or agreed', t: 'textarea', req: 1, full: 1 }], {}, o => {
+      const t = `${o.type} (${p.name}): ${txt(o.what).trim().slice(0, 1000)}`;
+      c.history = objs(c.history); c.history.unshift({ d: T(), t, by: db().me });
+      HA.act('meeting', `${o.type} with ${c.name} logged`, p.id);
+    });
+  };
+
+  // ============================================================== approved by others: the principal reviews the week
+  const actions1 = HA.V.actions;
+  HA.V.actions = () => {
+    const html = actions1(); if (!HA.isBoss()) return html;
+    const D = db(), me = D.me, wk = d => d && HA.days(txt(d).slice(0, 10)) >= -7;
+    const R = [];
+    D.drawings.forEach(d => {
+      if (!d || !d.pid) return;
+      if (d.checkedBy && d.checkedBy !== me && wk(d.checkedAt)) R.push([txt(d.checkedAt), `${HA.first(d.checkedBy)} approved the check of ${d.no} ${d.rev}`, d.pid]);
+      if (d.issuer && d.issuer !== me && wk(d.issuedAt || d.released)) R.push([txt(d.issuedAt || d.released), `${HA.first(d.issuer)} issued ${d.no} ${d.rev}${d.purpose ? ' (' + d.purpose + ')' : ''}`, d.pid]);
+    });
+    D.projects.forEach(p => objs(p?.pkgs).forEach(k => { const h = k.handover; if (h && h.by !== me && wk(h.date)) R.push([txt(h.at || h.date), `${HA.first(h.by)} handed over ${k.name}`, p.id]); }));
+    if (!R.length) return html;
+    R.sort((a, b) => b[0].localeCompare(a[0]));
+    const card = `<div class="card" style="margin-bottom:18px"><h2>Approved by others this week <small class="note">${R.length}</small></h2><p class="note" style="margin-top:0">Checks, issues and handovers signed off by the team. Open anything that looks wrong.</p><ul class="list">${R.slice(0, 20).map(r => `<li><a href="#p-${esc(r[2])}">${esc(r[1])}</a><small>${esc(HA.prname(r[2]))} · ${esc(r[0].slice(0, 10) ? HA.fd(r[0].slice(0, 10)) : '')}</small></li>`).join('')}</ul></div>`;
+    const m = /^<div class="ph">[\s\S]*?<div class="row">[\s\S]*?<\/div><\/div>/.exec(html);
+    return m ? m[0] + card + html.slice(m[0].length) : card + html;
   };
 })();

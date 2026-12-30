@@ -31,7 +31,7 @@
   };
   // Roles from the practice manual that share an existing role's rights. The person keeps their real title everywhere
 // it is shown; the database's my_role() returns the same tier (migration 0009), so app and rules always agree.
-HA.TIER = { 'Associate Architect': 'Senior Architect', 'Project Coordinator': 'Senior Architect', 'Site Architect': 'Project Architect',
+HA.TIER = { 'Associate Architect': 'Senior Architect', 'Project Coordinator': 'Senior Architect', 'Site Architect': 'Project Architect', Intern: 'Junior Architect',
   'BIM / CAD Team': 'Drafting Team', '3D Visualiser': 'Drafting Team' };
 HA.tier = r => (typeof r === 'string' && Object.prototype.hasOwnProperty.call(HA.TIER, r)) ? HA.TIER[r] : r;
 HA.recShape = (c, id, data) => {

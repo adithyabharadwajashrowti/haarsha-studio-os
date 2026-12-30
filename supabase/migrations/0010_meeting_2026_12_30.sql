@@ -104,8 +104,25 @@ revoke execute on function public.project_pkg_guard() from public, anon, authent
 drop trigger if exists project_pkg_guard on public.records;
 create trigger project_pkg_guard before update on public.records for each row execute function public.project_pkg_guard();
 
+-- 4. Intern: a junior architect's rights (Harsha, 30 Dec). Same table as HA.TIER in the app.
+create or replace function public.role_tier(r text) returns text language sql immutable set search_path = public, pg_temp as $$
+  select case r
+    when 'Associate Architect' then 'Senior Architect'
+    when 'Project Coordinator' then 'Senior Architect'
+    when 'Site Architect' then 'Project Architect'
+    when 'BIM / CAD Team' then 'Drafting Team'
+    when '3D Visualiser' then 'Drafting Team'
+    when 'Intern' then 'Junior Architect'
+    else r end $$;
+alter table public.members drop constraint if exists members_role_check;
+alter table public.members add constraint members_role_check check (role in (
+  'Principal Architect','Studio Administrator','Senior Architect','Project Architect',
+  'Junior Architect','Interior Designer','Drafting Team','Accounts Manager','Marketing Team','Site Inspector',
+  'Associate Architect','Project Coordinator','Site Architect','BIM / CAD Team','3D Visualiser','Intern'));
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- UNDO: re-run section 7 of 0006 (enquiry_to_studio) with "set search_path = public, pg_temp";
 --       alter table public.enquiries drop column if exists brief, drop column if exists src_tag;
 --       re-run safe_file_name from 0008 (section 9) to allow .skp again;
 --       drop trigger if exists project_pkg_guard on public.records; drop function if exists public.project_pkg_guard();
+--       move any Intern members to another role, then re-run role_tier and members_role_check from 0009.

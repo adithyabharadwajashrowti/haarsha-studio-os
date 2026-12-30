@@ -230,7 +230,7 @@
   HA.A.dwnewrev = el => {
     const d = findDw(el.dataset.id); if (!d || HA.dwState(d) !== 'Issued') return;
     const n = db().drawings.filter(x => x.pid === d.pid && x.no === d.no).reduce((m, x) => Math.max(m, revNo(x.rev)), revNo(d.rev)) + 1;
-    const nd = { id: HA.nid('dw'), pid: d.pid, no: d.no, title: d.title, disc: d.disc, rev: revStr(n), author: db().me, status: 'In progress', released: '', executed: '', recipients: [], supersedes: d.id, note: '' };
+    const nd = { id: HA.nid('dw'), pid: d.pid, no: d.no, title: d.title, disc: d.disc, rev: revStr(n), author: db().me, status: 'In progress', released: '', executed: '', recipients: [], supersedes: d.id, note: '', ...(d.pkg ? { pkg: d.pkg } : {}) };
     db().drawings.push(nd); HA.act('drawing', `${d.no} ${nd.rev} started from ${d.rev}`, d.pid); HA.save(); HA.render();
     HA.toast(`${d.no} ${nd.rev} started. ${d.rev} stays the current issue until ${nd.rev} is checked and issued.`);
   };

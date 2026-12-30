@@ -24,7 +24,7 @@ const MODEL = env("SITE_AI_MODEL", "claude-sonnet-5-5");
 const BUCKET = "site-evidence";
 const PM = ["Principal Architect", "Studio Administrator", "Senior Architect", "Project Architect"];
 // practice-manual roles share an existing role's rights (same table as role_tier() in 0009 and HA.TIER in the app)
-const TIER: Record<string, string> = { "Associate Architect": "Senior Architect", "Project Coordinator": "Senior Architect", "Site Architect": "Project Architect", "BIM / CAD Team": "Drafting Team", "3D Visualiser": "Drafting Team" };
+const TIER: Record<string, string> = { "Intern": "Junior Architect", "Associate Architect": "Senior Architect", "Project Coordinator": "Senior Architect", "Site Architect": "Project Architect", "BIM / CAD Team": "Drafting Team", "3D Visualiser": "Drafting Team" };
 const tier = (r: string) => TIER[r] ?? r;
 const STATUSES = ["Appears complete", "Partially complete", "Incomplete", "Not observed", "Requires human verification", "Potential defect"];
 const CONCEALED = ["Electrical", "Plumbing", "HVAC", "Waterproofing"];
