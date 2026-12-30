@@ -60,3 +60,190 @@
       ${block('By budget', tally(l => obj(l.brief).budget_label), '')}</div>`;
   };
 })();
+
+// Part 2: deliverables in packages, package-based fees, package handover with a permanent record, hours budget,
+// SketchUp link instead of uploads.
+(function () {
+  const esc = HA.esc, db = () => HA.db(), T = () => HA.today();
+  const arr = v => Array.isArray(v) ? v : [];
+  const objs = v => arr(v).filter(x => x && typeof x === 'object' && !Array.isArray(x));
+  const txt = v => (v == null ? '' : String(v));
+
+  // ---- deliverable templates (DRAFT until Harsha sends the studio's list). Row: [package, discipline, no, title, from type]
+  const R = (pkg, disc, no, title, t = 1) => ({ pkg, disc, no, title, t });
+  HA.PKG_TPL = {
+    'Residential architecture': {
+      types: [[1, 'Type 1: up to 4,000 sq ft'], [2, 'Type 2: 4,000 to 7,000 sq ft'], [3, 'Type 3: 7,000 to 12,000 sq ft'], [4, 'Type 4: over 12,000 sq ft']],
+      typeOf: p => { const a = +p.bua || 0; return a > 12000 ? 4 : a > 7000 ? 3 : a > 4000 ? 2 : 1; },
+      pkgs: [['Package 1: Foundation and structure', ['Automation vendor (if any)', 'Plumbing and sanitary fixtures', 'Electrical points agreed']],
+        ['Package 2: Superstructure and services', ['Windows and glazing vendor', 'HVAC system (if any)', 'Lift (if any)']],
+        ['Package 3: Finishes', ['Flooring and tiles', 'Kitchen and wardrobe vendor', 'Paint and external finish']],
+        ['Package 4: External works and handover', ['Landscape scope', 'Gate and compound wall']]],
+      rows: [R(0, 'Architectural', 'A-101', 'Centre line and setting out'), R(0, 'Architectural', 'A-102', 'Excavation and footing layout'), R(0, 'Structural', 'S-101', 'Footing and column layout'),
+        R(0, 'Structural', 'S-102', 'Plinth beam layout'), R(0, 'Plumbing', 'P-101', 'Underground drainage, sump and septic'), R(0, 'Electrical', 'E-101', 'Earthing and conduit sleeves', 2), R(0, 'Automation', 'AU-101', 'Automation conduit layout', 3),
+        R(1, 'Architectural', 'A-201', 'Ground floor plan'), R(1, 'Architectural', 'A-202', 'First floor plan'), R(1, 'Architectural', 'A-203', 'Second floor plan', 2), R(1, 'Architectural', 'A-204', 'Terrace plan'),
+        R(1, 'Architectural', 'A-205', 'Sections'), R(1, 'Architectural', 'A-206', 'Elevations'), R(1, 'Architectural', 'A-207', 'Door and window schedule'), R(1, 'Structural', 'S-201', 'Slab and beam layouts'),
+        R(1, 'Electrical', 'E-201', 'Electrical layout'), R(1, 'Plumbing', 'P-201', 'Plumbing and drainage layout'), R(1, 'HVAC', 'H-201', 'HVAC layout', 3), R(1, 'Automation', 'AU-201', 'Automation layout', 3),
+        R(1, 'Architectural', 'A-208', 'Staircase details', 2), R(1, 'Architectural', 'A-209', 'Lift and shaft details', 4),
+        R(2, 'Interior', 'I-301', 'Flooring layout'), R(2, 'Architectural', 'A-301', 'Toilet details'), R(2, 'Interior', 'I-302', 'Kitchen layout and elevations'), R(2, 'Interior', 'I-303', 'Wardrobe details', 2),
+        R(2, 'Interior', 'I-304', 'False ceiling layout', 2), R(2, 'Electrical', 'E-301', 'Lighting layout'), R(2, 'Architectural', 'A-302', 'Railing and grill details'), R(2, 'Interior', 'I-305', 'Feature walls', 3), R(2, 'Interior', 'I-306', 'Home theatre', 4),
+        R(3, 'Landscape', 'L-401', 'Landscape layout', 2), R(3, 'Architectural', 'A-401', 'Compound wall and gate'), R(3, 'Architectural', 'A-402', 'External finishes'), R(3, 'Architectural', 'A-403', 'As-built drawing set')]
+    },
+    'Residential interiors': {
+      types: [[1, 'Apartment'], [2, 'Independent house'], [3, 'Large house (over 6,000 sq ft)']],
+      typeOf: p => (+p.bua || 0) > 6000 ? 3 : 2,
+      pkgs: [['Package 1: Layout and services', ['Furniture layout approved', 'Appliances and fixtures list']], ['Package 2: Joinery', ['Kitchen and wardrobe vendor', 'Laminates and finishes']],
+        ['Package 3: Finishes and loose furniture', ['Lighting fixtures', 'Loose furniture and furnishing']]],
+      rows: [R(0, 'Interior', 'I-101', 'Furniture layout'), R(0, 'Electrical', 'E-101', 'Electrical and data points'), R(0, 'Plumbing', 'P-101', 'Plumbing points'), R(0, 'Interior', 'I-102', 'False ceiling layout'),
+        R(1, 'Interior', 'I-201', 'Kitchen details'), R(1, 'Interior', 'I-202', 'Wardrobe details'), R(1, 'Interior', 'I-203', 'TV and storage units'), R(1, 'Interior', 'I-204', 'Pooja unit', 2), R(1, 'Interior', 'I-205', 'Bar and home theatre', 3),
+        R(2, 'Interior', 'I-301', 'Flooring and wall finishes'), R(2, 'Electrical', 'E-301', 'Lighting layout'), R(2, 'Interior', 'I-302', 'Loose furniture and furnishing schedule')]
+    },
+    'Commercial interiors': {
+      types: [[1, 'Small (up to 3,000 sq ft)'], [2, 'Medium (3,000 to 10,000 sq ft)'], [3, 'Large (over 10,000 sq ft)']],
+      typeOf: p => { const a = +p.bua || 0; return a > 10000 ? 3 : a > 3000 ? 2 : 1; },
+      pkgs: [['Package 1: Layout and services', ['Furniture and workstation vendor', 'IT and data requirements']], ['Package 2: Fit-out details', ['Partition and glazing vendor', 'HVAC system']],
+        ['Package 3: Finishes and branding', ['Finishes and branding approved']]],
+      rows: [R(0, 'Interior', 'I-101', 'Space plan and furniture layout'), R(0, 'Electrical', 'E-101', 'Power, data and lighting points'), R(0, 'HVAC', 'H-101', 'HVAC layout', 2),
+        R(1, 'Interior', 'I-201', 'Partition and ceiling details'), R(1, 'Interior', 'I-202', 'Reception and joinery details'), R(1, 'Interior', 'I-203', 'Meeting rooms and pantry', 2),
+        R(2, 'Interior', 'I-301', 'Flooring and wall finishes'), R(2, 'Interior', 'I-302', 'Signage and branding', 2), R(2, 'Architectural', 'A-301', 'As-built drawing set', 3)]
+    }
+  };
+  const tplFor = p => /interior/i.test(p.cat) ? (/commercial|office|retail/i.test(txt(p.desc) + txt(p.name)) ? 'Commercial interiors' : 'Residential interiors')
+    : p.cat === 'Commercial' ? 'Commercial interiors' : 'Residential architecture';
+
+  const pk = p => objs(p.pkgs);
+  const curDw = p => db().drawings.filter(d => d && d.pid === p.id && HA.dwState(d) !== 'Superseded');
+  const revCount = (p, no) => db().drawings.filter(d => d && d.pid === p.id && d.no === no).length - 1;
+  const lastIssue = L => L.map(d => txt(d.released)).filter(Boolean).sort().pop() || '';
+  HA.pkgState = (p, k) => {
+    const L = curDw(p).filter(d => d.pkg === k.id), done = L.filter(d => HA.dwState(d) === 'Issued');
+    const complete = L.length > 0 && done.length === L.length;
+    return { L, done, complete, since: complete ? lastIssue(done) : '', handed: k.handover?.date || '', needsOpen: objs(k.needs).filter(n => !n.done) };
+  };
+  HA.pkgField = p => p && pk(p).length ? [{ k: 'pkg', l: 'Package', t: 'select', o: pk(p).map(k => [k.id, k.name]), blank: 'No package' }] : [];
+  const hoursUsed = p => objs(db().timesheets).filter(t => t.pid === p.id).reduce((a, t) => a + (+t.hours || 0), 0);
+  const canSetup = p => HA.isBoss() || HA.canLeads?.() || HA.lead(p) === db().me;
+
+  // ---- the card above the drawing register
+  const pkgCard = p => {
+    const P = pk(p), fin = HA.can('finance'), used = hoursUsed(p), hb = +p.hoursBudget || 0;
+    const hours = hb ? `<div class="note">Hours on this project: <b>${used}</b> of ${hb} planned${used > hb ? ' <span class="pill" style="background:var(--red);color:#fff">over budget</span>' : used >= hb * 0.8 ? ' <span class="pill w">80% used</span>' : ''}</div>` : '';
+    const skp = p.skpLink ? `<a href="${esc(HA.safeUrl(p.skpLink) || '#')}" target="_blank" rel="noopener">Open the SketchUp model</a>` : '<span class="muted">No SketchUp link yet</span>';
+    const tools = `<div class="row" style="margin-top:8px">${skp}${HA.canTeam(p) ? ` <button class="btn s g" data-a="pkgskp" data-id="${esc(p.id)}">${p.skpLink ? 'Change' : 'Add'} SketchUp link</button>` : ''}${canSetup(p) && P.length ? ` <button class="btn s g" data-a="pkgsetup" data-id="${esc(p.id)}">Hours and settings</button>` : ''}</div>`;
+    if (!P.length) return `<div class="card"><h2>Deliverables and packages</h2><p>List every drawing this project will deliver, grouped into packages. Each package is handed to the client as one set, and its fee becomes due when it is handed over. A new person on the project can see what has gone, what is next and why.</p>${canSetup(p) ? `<button class="btn" data-a="pkgsetup" data-id="${esc(p.id)}">Set up deliverables</button>` : '<p class="note">The project lead or the principal sets this up.</p>'}${hours}${tools}</div>`;
+    const fees = fin ? objs(db().feestages).filter(f => f.pid === p.id) : [];
+    const rows = P.map((k, i) => {
+      const s = HA.pkgState(p, k), fee = fees.find(f => f.pkg === k.id), pct = s.L.length ? Math.round(s.done.length / s.L.length * 100) : 0;
+      const status = s.handed ? `<span class="pill ok">Handed over ${HA.fd(s.handed)}</span>` : s.complete ? '<span class="pill w">Complete: hand over</span>' : s.done.length ? '<span class="pill">In progress</span>' : '<span class="pill">Not started</span>';
+      const needs = objs(k.needs).map((n, j) => `<label class="note" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-a="pkgneed" data-id="${esc(p.id)}" data-k="${i}" data-j="${j}"${n.done ? ' checked' : ''}${HA.canTeam(p) ? '' : ' disabled'}> ${esc(n.t)}${n.done ? ` <small>(${HA.fd(n.done)})</small>` : ''}</label>`).join('');
+      const acts = [s.complete && !s.handed && HA.canIssue(p) ? `<button class="btn s" data-a="pkghand" data-id="${esc(p.id)}" data-k="${i}">Hand over to client</button>` : '',
+        s.handed ? `<button class="btn s g" data-a="pkgsheet" data-id="${esc(p.id)}" data-k="${i}">Handover sheet</button>` : '',
+        `<button class="btn s g" data-a="pkglist" data-id="${esc(p.id)}" data-k="${i}">Drawings</button>`].join(' ');
+      return `<tr><td><b style="font-weight:500">${esc(k.name)}</b>${needs ? `<div style="margin-top:4px"><small class="muted">Client decides first:</small>${needs}</div>` : ''}</td><td>${s.done.length} of ${s.L.length} issued<div class="prog" style="margin-top:4px"><i style="width:${pct}%"></i></div></td>${fin ? `<td class="num">${fee ? HA.cr(fee.amount) + `<div class="note">${fee.inv ? 'Invoiced' : s.handed ? '<b>Ready to invoice</b>' : 'Due on handover'}</div>` : '<span class="muted">—</span>'}</td>` : ''}<td>${status}</td><td>${acts}</td></tr>`;
+    }).join('');
+    return `<div class="card"><h2>Deliverables and packages <small class="note">${esc(p.tplName || '')}</small></h2>${hours}
+      <div class="scroll"><table class="stack"><thead><tr><th>Package</th><th>Drawings</th>${fin ? '<th class="num">Fee</th>' : ''}<th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="note">Only final drawings are recorded here. A package is complete when every drawing in it is issued; it is then handed to the client as one set, and the record of what went, when and to whom is kept for good.</p>${tools}</div>`;
+  };
+  const dr0 = HA.WS.drawreg;
+  HA.WS.drawreg = p => pkgCard(p) + dr0(p);
+
+  // ---- set up: template by project type, planned drawings, hours budget, fee split
+  HA.A.pkgsetup = el => {
+    const p = HA.proj(el.dataset.id); if (!p || !canSetup(p)) return;
+    const first = !pk(p).length, tn = p.tplName || tplFor(p), tpl = HA.PKG_TPL[tn], fin = HA.can('finance');
+    const F = first ? [{ k: 'tpl', l: 'Deliverables list', t: 'select', o: Object.keys(HA.PKG_TPL), def: tn, req: 1 },
+      { k: 'type', l: 'Size of project', t: 'select', o: [1, 2, 3, 4].map(n => [String(n), 'Type ' + n]), def: String(tpl.typeOf(p)), req: 1 }] : [];
+    F.push({ k: 'hoursBudget', l: 'Hours planned for drawings (the studio aims for about 300)', t: 'number', def: p.hoursBudget || 300 });
+    if (first && fin) F.push({ k: 'onb', l: 'Fee collected at onboarding (%)', t: 'number', def: 65 }, { k: 'mkfee', l: 'Fee schedule', t: 'checks', o: ['Create the fee schedule: onboarding, then one stage per package'] });
+    HA.form(first ? 'Set up deliverables' : 'Hours and settings', F, {}, o => {
+      p.hoursBudget = Math.max(0, Math.min(5000, +o.hoursBudget || 0));
+      if (!first) return;
+      const t = HA.PKG_TPL[o.tpl] || tpl, ty = +o.type || 1;
+      p.tplName = o.tpl; p.tplType = ty;
+      p.pkgs = t.pkgs.map(([name, needs], i) => ({ id: 'pk' + (i + 1), name, needs: needs.map(x => ({ t: x, done: '' })) }));
+      const have = new Set(db().drawings.filter(d => d.pid === p.id).map(d => d.no));
+      let n = 0;
+      t.rows.filter(r => r.t <= ty).forEach(r => {
+        if (have.has(r.no)) { db().drawings.filter(d => d.pid === p.id && d.no === r.no && !d.pkg && HA.dwState(d) !== 'Issued').forEach(d => { d.pkg = 'pk' + (r.pkg + 1); }); return; }
+        db().drawings.push({ id: HA.nid('dw'), pid: p.id, no: r.no, title: r.title, disc: r.disc, rev: 'R00', author: '', status: 'In progress', released: '', executed: '', recipients: [], note: '', planned: true, pkg: 'pk' + (r.pkg + 1) }); n++;
+      });
+      if (fin && arr(o.mkfee).length) {
+        const D = db(), onb = Math.max(0, Math.min(100, +o.onb || 65)), each = (100 - onb) / p.pkgs.length, fee = +p.fee || 0, k0 = D.feestages.filter(f => f.pid === p.id).length;
+        D.feestages.push({ id: HA.nid('fs'), pid: p.id, k: k0, stage: 'Onboarding', pct: onb, amount: Math.round(fee * onb / 100), trigger: 'At onboarding', inv: '' });
+        p.pkgs.forEach((k, i) => D.feestages.push({ id: HA.nid('fs'), pid: p.id, k: k0 + i + 1, stage: k.name, pct: Math.round(each * 100) / 100, amount: Math.round(fee * each / 100), trigger: 'When the package is handed over', inv: '', pkg: k.id }));
+      }
+      HA.act('drawing', `Deliverables set up: ${p.pkgs.length} packages, ${n} drawings (${o.tpl}, type ${ty})`, p.id);
+    }, { sub: first ? 'The list starts from the studio template for this kind of project. Remove what this project does not need and add what it does; drawings already in the register are kept and placed in their package.' : '' });
+  };
+  HA.A.pkgneed = el => {
+    const p = HA.proj(el.dataset.id), k = pk(p)[+el.dataset.k], n = k && objs(k.needs)[+el.dataset.j]; if (!n) return;
+    n.done = el.checked ? T() : ''; HA.act('drawing', `${k.name}: "${n.t}" ${el.checked ? 'decided by the client' : 'reopened'}`, p.id); HA.save(); HA.render();
+  };
+  HA.A.pkgskp = el => {
+    const p = HA.proj(el.dataset.id); if (!p) return;
+    HA.form('SketchUp link', [{ k: 'skpLink', l: 'Link to the SketchUp model (Google Drive, OneDrive, Dropbox…)', full: 1 }], { skpLink: p.skpLink || '' }, o => {
+      const u = txt(o.skpLink).trim(); if (u && !/^https:\/\//i.test(u)) { HA.fieldErr(document.getElementById('f_skpLink'), 'Use a link starting with https://'); return false; }
+      p.skpLink = u.slice(0, 500);
+    }, { sub: 'SketchUp models are not uploaded to Studio OS: they are large and their revisions are not needed here. The final drawings are.' });
+  };
+  HA.A.pkglist = el => {
+    const p = HA.proj(el.dataset.id), k = pk(p)[+el.dataset.k]; if (!k) return;
+    const s = HA.pkgState(p, k);
+    HA.openPanel(`<p class="muted" style="margin:0">${esc(p.name)}</p><h2>${esc(k.name)}</h2><p class="note">${s.done.length} of ${s.L.length} drawings issued. Revisions count every issue after the first.</p>
+      <table class="stack"><thead><tr><th>No.</th><th>Drawing</th><th>Rev</th><th>Revisions</th><th>Status</th><th>Issued</th></tr></thead><tbody>${s.L.sort((a, b) => a.no.localeCompare(b.no)).map(d => `<tr><td>${esc(d.no)}</td><td>${esc(d.title)}<div class="note">${esc(d.disc)}</div></td><td>${esc(d.rev)}</td><td>${Math.max(0, revCount(p, d.no))}</td><td>${d.planned && !d.author ? 'To do' : esc(HA.dwState(d))}</td><td>${HA.fd(d.released)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No drawings in this package yet.</td></tr>'}</tbody></table>`, { drawer: 1, wide: 1 });
+  };
+
+  // ---- handover: the client gets the package as one set; the record (what, when, to whom, how) is kept for good
+  HA.A.pkghand = el => {
+    const p = HA.proj(el.dataset.id), k = pk(p)[+el.dataset.k]; if (!k || !HA.canIssue(p)) return;
+    const s = HA.pkgState(p, k), c = HA.contact(p.client);
+    if (!s.complete) { HA.toast('Every drawing in the package must be issued first'); return; }
+    HA.form('Hand over ' + k.name, [{ k: 'to', l: 'To', def: [c?.name, c?.email].filter(Boolean).join(', '), req: 1, full: 1 }, { k: 'via', l: 'Sent by', t: 'select', o: ['Email', 'WhatsApp', 'By hand', 'Courier'], def: 'Email', req: 1 },
+      { k: 'date', l: 'Date', t: 'date', def: T(), req: 1 }, { k: 'note', l: 'Note', full: 1 }], {}, o => {
+      k.handover = { date: o.date, by: db().me, to: txt(o.to).slice(0, 200), via: o.via, note: txt(o.note).slice(0, 500), at: HA.stamp(),
+        list: s.done.map(d => ({ no: d.no, title: d.title, rev: d.rev, disc: d.disc, purpose: d.purpose || '', issued: d.released || '' })) };
+      HA.act('drawing', `${k.name} handed over to ${k.handover.to} by ${o.via} (${s.done.length} drawings)`, p.id);
+      if (o.via === 'Email' && c?.email) setTimeout(() => { location.href = `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(`${p.name}: ${k.name}`)}&body=${encodeURIComponent(sheetText(p, k))}`; }, 50);
+    }, { sub: `${s.done.length} drawings. A handover sheet listing every drawing, revision and issue date is kept on the project. For email, your mail app opens with the list: attach the PDF set before sending.` });
+  };
+  const sheetText = (p, k) => `Dear ${txt(HA.contact(p.client)?.name).split(' ')[0] || 'Sir/Madam'},\n\nPlease find ${k.name} for ${p.name}, issued as one complete set:\n\n` +
+    objs(k.handover?.list).map(d => `${d.no}  ${d.title}  ${d.rev}  (${d.purpose || 'issued'} ${d.issued})`).join('\n') + `\n\nThese drawings complete this package under our agreement. Please confirm receipt.\n\nHaarsha Architects`;
+  HA.A.pkgsheet = el => {
+    const p = HA.proj(el.dataset.id), k = pk(p)[+el.dataset.k], h = k?.handover; if (!h) return;
+    const S = db().settings || {}, c = HA.contact(p.client);
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(p.name)}: ${esc(k.name)}</title><style>body{font:14px/1.5 system-ui,sans-serif;color:#111;margin:40px;max-width:820px}h1{font-size:20px;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #bbb;padding:6px 8px;text-align:left;font-size:13px}th{background:#f2f2f2}.m{color:#555}.sig{display:flex;gap:40px;margin-top:48px}.sig div{flex:1;border-top:1px solid #111;padding-top:6px}@media print{body{margin:14mm}.np{display:none}}</style></head><body>
+      <p class="np m">To keep a PDF copy: print this page and choose "Save as PDF".</p>
+      <p class="m">${esc(S.studio || 'Haarsha Architects')}${S.addr ? ' · ' + esc(S.addr) : ''}</p><h1>Drawing handover: ${esc(k.name)}</h1>
+      <p>Project: <b>${esc(p.name)}</b> (${esc(p.code || '')})<br>Client: ${esc(c?.name || '')}<br>Handed over: ${esc(HA.fd(h.date))} by ${esc(h.via)} to ${esc(h.to)}<br>Issued by: ${esc(HA.pname(h.by))}</p>
+      <table><thead><tr><th>No.</th><th>Drawing</th><th>Discipline</th><th>Revision</th><th>Issued for</th><th>Issue date</th></tr></thead><tbody>${objs(h.list).map(d => `<tr><td>${esc(d.no)}</td><td>${esc(d.title)}</td><td>${esc(d.disc)}</td><td>${esc(d.rev)}</td><td>${esc(d.purpose)}</td><td>${esc(HA.fd(d.issued))}</td></tr>`).join('')}</tbody></table>
+      <p>These ${objs(h.list).length} drawings are issued as the complete ${esc(k.name)} deliverable for this project.${objs(k.needs).length ? ' They rely on these client decisions: ' + objs(k.needs).map(n => esc(n.t) + (n.done ? ' (' + esc(HA.fd(n.done)) + ')' : ' (not recorded)')).join('; ') + '.' : ''}</p>${h.note ? `<p>${esc(h.note)}</p>` : ''}
+      <div class="sig"><div>For ${esc(S.studio || 'Haarsha Architects')}</div><div>Received by the client</div></div><p class="m" style="margin-top:30px">Recorded in Studio OS ${esc(h.at || '')}.</p></body></html>`;
+    const u = URL.createObjectURL(new Blob([html], { type: 'text/html' })); window.open(u, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(u), 60000);
+  };
+
+  // ---- reminders: package complete but not handed over (lead, then the principal); package fee to invoice; hours
+  const base = HA.actionItems;
+  HA.actionItems = () => {
+    const X = base(), D = db(), Rz = D.resolved || {}, A = D.assigned || {}, boss = HA.isBoss(), me = D.me;
+    const add = o => { if (!boss && o.owner !== me) return; const r = HA.own(Rz, o.key); if (r && (r === 'done' || HA.days(r) > 0)) return; o.asg = HA.own(A, o.key); X.push(o); };
+    const fin = objs(D.feestages);
+    D.projects.forEach(p => {
+      if (!p || p.stage === 'Archived') return;
+      pk(p).forEach(k => {
+        const s = HA.pkgState(p, k), lead = HA.lead(p);
+        if (s.complete && !s.handed) {
+          const age = s.since ? -HA.days(s.since) : 0;
+          add({ key: `pkgh:${p.id}:${k.id}`, cat: 'Site and drawings', pri: 2, pid: p.id, owner: lead, what: `${k.name} is complete: hand it over to the client`, why: `All ${s.L.length} drawings are issued${s.since ? ' (last on ' + HA.fd(s.since) + ')' : ''}. Send the set to the client so the handover is on record.`, who: HA.pname(lead), action: 'Hand over the package', urgency: age ? age + ' days' : 'Today', btns: [['pmgo', 'Open the drawing register', 'drawreg']] });
+          if (age >= 3 && lead !== HA.P0()) add({ key: `pkgh2:${p.id}:${k.id}`, cat: 'Site and drawings', pri: 1, pid: p.id, owner: HA.P0(), what: `${k.name} has not been handed over to the client`, why: `Complete for ${age} days. The final copies have not been sent to the client yet.`, who: HA.pname(lead), action: 'Ask the lead to hand it over', urgency: age + ' days', btns: [['pmgo', 'Open the drawing register', 'drawreg']] });
+        }
+        const f = fin.find(x => x.pid === p.id && x.pkg === k.id);
+        if (s.handed && f && !f.inv) { const acc = HA.byRole?.('Accounts Manager') || HA.P0(); add({ key: `pkgf:${p.id}:${k.id}`, cat: 'Finance', pri: 2, pid: p.id, owner: acc, what: `Invoice the ${k.name} fee`, why: `${k.name} was handed over on ${HA.fd(s.handed)}. Its fee (${HA.cr(f.amount)}) is now due.`, who: HA.pname(acc), action: 'Raise the invoice', urgency: 'Handed over ' + HA.fd(s.handed), btns: [['pmgo', 'Open the project', 'fees']] }); }
+      });
+      const hb = +p.hoursBudget || 0, u = hb ? hoursUsed(p) : 0;
+      if (hb && u >= hb) add({ key: `hrs100:${p.id}:${hb}`, cat: 'Team', pri: 2, pid: p.id, owner: HA.P0(), what: `${p.name} is over its hours budget`, why: `${u} hours recorded against ${hb} planned. Consider adding a second person to finish, or review the scope.`, who: HA.pname(HA.lead(p)), action: 'Review the hours', urgency: Math.round(u / hb * 100) + '%', btns: [['pmgo', 'Open the registers', 'registers']] });
+      else if (hb && u >= hb * 0.8) add({ key: `hrs80:${p.id}:${hb}`, cat: 'Team', pri: 3, pid: p.id, owner: HA.lead(p), what: `${p.name} has used ${Math.round(u / hb * 100)}% of its hours`, why: `${u} of ${hb} planned hours recorded.`, who: HA.pname(HA.lead(p)), action: 'Plan the remaining work', urgency: Math.round(u / hb * 100) + '%', btns: [['pmgo', 'Open the registers', 'registers']] });
+    });
+    return X;
+  };
+})();

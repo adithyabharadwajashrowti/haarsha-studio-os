@@ -155,7 +155,7 @@
     const locked = d && ['Issued', 'Superseded', 'Approved', 'In review'].includes(HA.dwState(d));
     const F = locked ? [{ k: 'note', l: 'Note', full: 1 }] : [
       { k: 'no', l: 'Drawing number (for example A-105)', req: 1 }, { k: 'title', l: 'Title', req: 1 }, { k: 'disc', l: 'Discipline', t: 'select', o: HA.DISC, req: 1 },
-      { k: 'rev', l: 'Revision', def: 'R00' }, { k: 'author', l: 'Prepared by', t: 'select', o: HA.oTeam(), def: db().me, req: 1 }, { k: 'note', l: 'Note', full: 1 }];
+      { k: 'rev', l: 'Revision', def: 'R00' }, { k: 'author', l: 'Prepared by', t: 'select', o: HA.oTeam(), def: db().me, req: 1 }, ...(HA.pkgField ? HA.pkgField(p) : []), { k: 'note', l: 'Note', full: 1 }];
     HA.form(d ? 'Drawing ' + d.no + ' ' + (d.rev || '') : 'Add drawing', F, d, o => {
       if (d) { Object.assign(d, o); return; }
       db().drawings.push(Object.assign({ id: HA.nid('dw'), pid: p.id, status: 'In progress', released: '', executed: '', recipients: [] }, o));
@@ -239,7 +239,7 @@
 
   // ============================================================== Action Centre
   // opens the project on the tab the item is about
-  HA.A.ac_pmgo = el => { const pid = el.dataset.pid, tab = el.dataset.id; if (!HA.proj(pid)) return; HA.ui.ws = HA.ui.ws || {}; HA.ui.ws[pid] = ['team', 'drawreg', 'registers'].includes(tab) ? tab : 'overview'; if (location.hash !== '#p-' + pid) location.hash = 'p-' + pid; else HA.render(); };
+  HA.A.ac_pmgo = el => { const pid = el.dataset.pid, tab = el.dataset.id; if (!HA.proj(pid)) return; HA.ui.ws = HA.ui.ws || {}; HA.ui.ws[pid] = ['team', 'drawreg', 'registers', 'fees', 'chat', 'call'].includes(tab) ? tab : 'overview'; if (location.hash !== '#p-' + pid) location.hash = 'p-' + pid; else HA.render(); };
   const base = HA.actionItems;
   HA.actionItems = () => {
     const X = base(), D = db(), R = D.resolved || {}, A = D.assigned || {};

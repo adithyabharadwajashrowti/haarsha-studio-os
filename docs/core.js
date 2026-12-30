@@ -62,7 +62,7 @@
     'application/zip', 'application/x-zip-compressed', 'application/vnd.rar', 'application/x-7z-compressed', 'application/msword',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'image/vnd.dwg', 'image/vnd.dxf', 'application/acad',
-    'application/x-dwg', 'application/dxf', 'application/vnd.sketchup.skp', 'video/mp4', 'video/quicktime', 'audio/mpeg', 'audio/mp4'];   // same list as the storage bucket (0008)
+    'application/x-dwg', 'application/dxf', 'video/mp4', 'video/quicktime', 'audio/mpeg', 'audio/mp4'];   // same list as the storage bucket (0008)
   HA.safeType = (t, name) => (ACTIVE_EXT.test(name || '') || !OK_TYPES.includes(String(t || '').toLowerCase()) ? 'application/octet-stream' : String(t).toLowerCase());
   HA.safePath = p => ACTIVE_EXT.test(p) ? p + '.txt' : p;   // stored name only; the download keeps the original file name
   // an address the app may open or load: https, blob, raster data images, in-app routes and relative paths; anything else becomes blank
@@ -418,6 +418,8 @@
   ], preset, o => {
     const empty = [...o.files].find(f => !f.size);
     if (empty) { HA.$('ferr').textContent = `${empty.name} is empty (0 bytes). Check the file and choose it again.`; return false; }
+    const skp = [...o.files].find(f => /\.(skp|skb)$/i.test(f.name));   // SketchUp models stay where they are kept: the project has a link to them
+    if (skp) { HA.$('ferr').textContent = `${skp.name} is a SketchUp model. Models are not uploaded: add a link to where it is kept (project, Drawing register, SketchUp link).`; return false; }
     const big = [...o.files].find(f => f.size > HA.DOCMAX);
     if (big) { HA.$('ferr').textContent = `${big.name} is ${(big.size / 1048576).toFixed(0)} MB. Files can be up to ${HA.DOCMAX / 1048576} MB; split the set or save it as a smaller PDF.`; return false; }
     const live = HA.docFiles.live();

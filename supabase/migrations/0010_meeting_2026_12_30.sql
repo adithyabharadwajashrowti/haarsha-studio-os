@@ -78,6 +78,34 @@ begin
 end $$;
 revoke execute on function public.enquiry_to_studio() from public, anon, authenticated;
 
+
+-- 2. SketchUp models are not uploaded (Harsha, 30 Dec): projects keep a link to where the model is kept.
+update storage.buckets set allowed_mime_types = array_remove(allowed_mime_types, 'application/vnd.sketchup.skp') where id = 'studio-docs';
+create or replace function public.safe_file_name(n text) returns boolean language sql immutable set search_path = public, pg_temp as $$
+  select coalesce(lower(substring(n from '\.([^./]+)$')), '') <> all (array['html','htm','xhtml','shtml','svg','svgz','xml','xsl','xslt','js','mjs','cjs','php','swf','hta','skp','skb'])
+     and n !~ '(^|/)\.\.?(/|$)' and length(n) <= 400 $$;
+
+-- 3. A package handover is the studio's proof of what was delivered, when and to whom: once recorded it cannot be
+--    changed or removed by anyone, through the app or the API (a genuine mistake is corrected with a note, or by the
+--    database owner deliberately switching this rule off).
+create or replace function public.project_pkg_guard() returns trigger language plpgsql set search_path = public, pg_temp as $$
+declare o jsonb; np jsonb;
+begin
+  if new.collection <> 'projects' or old.collection <> 'projects' or jsonb_typeof(old.data -> 'pkgs') <> 'array' then return new; end if;
+  np := case when jsonb_typeof(new.data -> 'pkgs') = 'array' then new.data -> 'pkgs' else '[]'::jsonb end;
+  for o in select e from jsonb_array_elements(old.data -> 'pkgs') e where jsonb_typeof(e -> 'handover') = 'object' loop
+    if not exists (select 1 from jsonb_array_elements(np) n where n ->> 'id' = o ->> 'id' and n -> 'handover' = o -> 'handover') then
+      raise exception 'A package handover is a permanent record and cannot be changed or removed' using errcode = '42501';
+    end if;
+  end loop;
+  return new;
+end $$;
+revoke execute on function public.project_pkg_guard() from public, anon, authenticated;
+drop trigger if exists project_pkg_guard on public.records;
+create trigger project_pkg_guard before update on public.records for each row execute function public.project_pkg_guard();
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- UNDO: re-run section 7 of 0006 (enquiry_to_studio) with "set search_path = public, pg_temp";
 --       alter table public.enquiries drop column if exists brief, drop column if exists src_tag;
+--       re-run safe_file_name from 0008 (section 9) to allow .skp again;
+--       drop trigger if exists project_pkg_guard on public.records; drop function if exists public.project_pkg_guard();
