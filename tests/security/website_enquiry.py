@@ -24,8 +24,11 @@ with sync_playwright() as p:
             hung.append(route)   # 'hang': never answer
         pg.route('**/rest/v1/enquiries*', handle)
         pg.goto(f'http://127.0.0.1:{PORT}/contact/'); pg.wait_for_timeout(400)
-        pg.locator('input[name=type]').first.check(force=True); pg.locator('[data-next]').click()
-        pg.fill('[name=name]', name); pg.fill('[name=phone]', '98450 12345'); pg.locator('[name=consent]').check(force=True)
+        for _ in range(20):                      # the brief: one click per question until the details step shows
+            if pg.is_visible('[name=name]'): break
+            if pg.is_visible('#brief input'): pg.fill('#brief input', 'Mysuru'); pg.click('#brief .actions .btn:not(.ghost)'); continue
+            pg.locator('#brief .bopt').first.click(); pg.wait_for_timeout(30)
+        pg.fill('[name=name]', name); pg.fill('[name=phone]', '98450 12345'); pg.fill('[name=email]', 'asha@example.com'); pg.locator('[name=consent]').check(force=True)
         t0 = time.time(); pg.locator('button[type=submit]').click()
         pg.wait_for_function("() => !document.querySelector('.done, [data-done]')?.hidden || document.querySelector('.donemsg')?.textContent", timeout=25000)
         pg.wait_for_timeout(300); took = time.time() - t0

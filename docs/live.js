@@ -9,7 +9,7 @@
   HA.mode = LIVE ? 'live' : 'demo';
 
   const BASE = ['data.js', 'site-data.js', 'data-extra.js', 'photos.js', 'shapes.js', 'records.js', 'net.js'];
-  const APP = ['core.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'practice.js', 'importer.js', 'import-ui.js', 'practice2.js', 'ui.js', 'boot.js', 'theme.js', 'photo-ui.js', 'assistant.js', 'site.js', 'app.js', 'live-ui.js'];
+  const APP = ['core.js', 'views1.js', 'views2.js', 'views3.js', 'views4.js', 'practice.js', 'importer.js', 'import-ui.js', 'practice2.js', 'meeting.js', 'ui.js', 'boot.js', 'theme.js', 'photo-ui.js', 'assistant.js', 'site.js', 'app.js', 'live-ui.js'];
   const SB_CDN = 'vendor/supabase-2.119.2.js';   // pinned and served from this site (checked against the npm registry's sha512), not a floating CDN version
   const META = ['resolved', 'assigned', 'settings'];   // non-array values shared by the studio
   const LOCAL = ['read'];                              // per-person values kept in this browser

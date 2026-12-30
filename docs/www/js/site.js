@@ -58,15 +58,13 @@
     const s1 = $('[data-step="1"]', form), s2 = $('[data-step="2"]', form), done = $('.done', form), steps = $$('.steps li', form);
     const val = n => (form.elements[n]?.value || '').trim();
     const err = (n, msg) => { const p = $(`.err[data-for="${n}"]`, form); if (p) p.textContent = msg || ''; };
-    const q = new URLSearchParams(location.search), pre = q.get('type'), ref = q.get('ref');
-    if (pre) { const r = $$('input[name=type]', form).find(x => x.value === pre); if (r) r.checked = true; }
-    if (ref && form.elements.message && !form.elements.message.value) form.elements.message.value = `I saw ${ref} on your website. `;
-    const branch = () => { const t = ($('input[name=type]:checked', form) || {}).value || ''; const interior = /interiors|office|retail|clinic/i.test(t); $('[data-show=size]', form).hidden = interior; $('[data-show=property]', form).hidden = !interior; };
-    $$('input[name=type]', form).forEach(r => r.addEventListener('change', () => { err('type'); branch(); }));
-    branch();
-    const go = n => { s1.hidden = n !== 1; s2.hidden = n !== 2; steps.forEach((li, k) => li.toggleAttribute('aria-current', k === n - 1)); if (n === 2) steps[1].setAttribute('aria-current', 'step'); else steps[0].setAttribute('aria-current', 'step'); form.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); (n === 1 ? $('input[name=type]', form) : form.elements.name).focus({ preventScroll: true }); };
-    $('[data-next]', form).addEventListener('click', () => { if (!$('input[name=type]:checked', form)) { err('type', 'Choose what you are planning.'); $('input[name=type]', form).focus(); return; } go(2); });
-    $('[data-back]', form).addEventListener('click', () => go(1));
+    const q = new URLSearchParams(location.search), ref = q.get('ref');
+    if (ref && form.elements.message && !form.elements.message.value) form.elements.message.value = `I saw ${ref.slice(0, 80)} on your website. `;
+    const go = n => { s1.hidden = n !== 1; s2.hidden = n !== 2; steps.forEach((li, k) => li.toggleAttribute('aria-current', k === n - 1)); steps[n - 1].setAttribute('aria-current', 'step'); form.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); if (n === 2) form.elements.name.focus({ preventScroll: true }); };
+    // one question at a time, clicks only (js/brief.js); ?src=ig-jpnagar-interiors tags enquiries from an ad
+    let brief = null;
+    const B = window.HABrief && window.HABrief.Brief($('#brief', form), { src: q.get('src') || q.get('utm_campaign') || '', preset: q.get('need') || q.get('type') || '', onComplete: r => { brief = r; go(2); } });
+    $('[data-back]', form).addEventListener('click', () => { brief = null; go(1); const bk = $('#brief .btn.ghost', form); if (bk) bk.click(); });
     $$('input, select, textarea', form).forEach(el => el.addEventListener('input', () => { el.classList.remove('bad'); $('.formerr', form).textContent = ''; }));
 
     form.addEventListener('submit', async ev => {
@@ -74,12 +72,14 @@
       const fe = $('.formerr', form), bad = [];
       if (val('name').length < 2) bad.push(['name', 'your name']);
       if (val('phone').replace(/\D/g, '').length < 10) bad.push(['phone', 'a phone number with at least 10 digits']);
-      if (val('email') && !/^\S+@\S+\.\S+$/.test(val('email'))) bad.push(['email', 'a valid email, or leave it empty']);
+      if (!/^\S+@\S+\.\S+$/.test(val('email'))) bad.push(['email', 'a valid email address']);
       if (!form.elements.consent.checked) bad.push(['consent', 'your agreement to be contacted']);
       if (bad.length) { bad.forEach(([n]) => form.elements[n].classList.add('bad')); fe.textContent = 'Please add ' + bad.map(b => b[1]).join(', ') + '.'; form.elements[bad[0][0]].focus(); return; }
       if (val('website')) return; // spam trap
-      const E = { name: val('name'), phone: val('phone'), email: val('email'), project_type: ($('input[name=type]:checked', form) || {}).value || '', location: val('location'),
-        size: val('size') || val('property'), timeline: val('timeline'), budget: val('budget'), message: val('message'), source: val('source'), page: location.pathname + location.search, consent: true };
+      if (!brief) { go(1); return; }
+      const E = { name: val('name'), phone: val('phone'), email: val('email'), project_type: brief.project_type, location: brief.location,
+        size: brief.size, timeline: brief.timeline, budget: brief.budget, message: val('message'), source: brief.source, brief: brief.brief, src_tag: brief.brief.src || null,
+        page: (location.pathname + location.search).slice(0, 300), consent: true };
       const btn = $('button[type=submit]', form); btn.disabled = true; btn.textContent = 'Sending…';
       let saved = false;
       if (cfg.supabaseUrl && cfg.supabaseAnonKey) {
@@ -89,12 +89,12 @@
           clearTimeout(t); saved = r.ok;
         } catch (e) { saved = false; }
       }
-      const summary = [`New project enquiry from the website`, `Name: ${E.name}`, `Phone: ${E.phone}`, E.email && `Email: ${E.email}`, `Project: ${E.project_type}`, E.location && `Location: ${E.location}`, E.size && `Size or property: ${E.size}`, E.timeline && `Start: ${E.timeline}`, E.budget && `Budget: ${E.budget}`, E.message && `Notes: ${E.message}`].filter(Boolean).join('\n');
+      const summary = [`New project enquiry from the website`, `Name: ${E.name}`, `Phone: ${E.phone}`, E.email && `Email: ${E.email}`, `Project: ${E.project_type}`, E.location && `Location: ${E.location}`, E.size && `Size: ${E.size}`, E.timeline && `Start: ${E.timeline}`, E.budget && `Budget: ${E.budget}`, E.message && `Notes: ${E.message}`].filter(Boolean).join('\n');
       const wa = `https://wa.me/${cfg.whatsapp}?text=${encodeURIComponent(summary)}`;
       const mail = `mailto:${cfg.email}?subject=${encodeURIComponent('Project enquiry: ' + E.project_type)}&body=${encodeURIComponent(summary)}`;
       s2.hidden = true; $('.steps', form).hidden = true; done.hidden = false;
       $('.donemsg', done).innerHTML = saved
-        ? `We have your enquiry, ${escapeHtml(E.name.split(' ')[0])}. Harsha or a project architect will call or WhatsApp you on ${escapeHtml(E.phone)} within two working days.`
+        ? `We have your enquiry, ${escapeHtml(E.name.split(' ')[0])}. We'll get back to you shortly on ${escapeHtml(E.phone)}.`
         : `Your enquiry is ready. Tap below to send it to us on WhatsApp, the fastest way to reach the studio, or <a href="${mail}">send it by email</a> instead.</p><p class="actions"><a class="btn" href="${wa}" target="_blank" rel="noopener">Send on WhatsApp</a>`;
       done.focus();
       btn.disabled = false; btn.textContent = 'Send enquiry';
