@@ -23,6 +23,9 @@ const sb = createClient(URL_, SERVICE, { auth: { persistSession: false } });
 const MODEL = env("SITE_AI_MODEL", "claude-sonnet-5-5");
 const BUCKET = "site-evidence";
 const PM = ["Principal Architect", "Studio Administrator", "Senior Architect", "Project Architect"];
+// practice-manual roles share an existing role's rights (same table as role_tier() in 0009 and HA.TIER in the app)
+const TIER: Record<string, string> = { "Associate Architect": "Senior Architect", "Project Coordinator": "Senior Architect", "Site Architect": "Project Architect", "BIM / CAD Team": "Drafting Team", "3D Visualiser": "Drafting Team" };
+const tier = (r: string) => TIER[r] ?? r;
 const STATUSES = ["Appears complete", "Partially complete", "Incomplete", "Not observed", "Requires human verification", "Potential defect"];
 const CONCEALED = ["Electrical", "Plumbing", "HVAC", "Waterproofing"];
 // Only the studio's own app may call this from a browser (ALLOWED_ORIGINS: comma-separated, optional).
@@ -285,11 +288,11 @@ Deno.serve(async (req) => {
     let pid = "";
     if (kind === "inspection") {
       const i = await rec("siinsp", id); if (!i) return J({ error: "Inspection not found" }, 404);
-      if (!PM.includes(m.role) && i.inspector !== m.team_id) return J({ error: "Only the inspector or a project architect can run this." }, 403);
+      if (!PM.includes(tier(m.role)) && i.inspector !== m.team_id) return J({ error: "Only the inspector or a project architect can run this." }, 403);
       if (!["Submitted", "Analysed", "Reviewed", "Analysing"].includes(i.status)) return J({ error: "The inspection has not been submitted yet." }, 409);
       pid = i.pid;
     } else {
-      if (!PM.includes(m.role)) return J({ error: "Only a project architect or the principal can run this." }, 403);
+      if (!PM.includes(tier(m.role))) return J({ error: "Only a project architect or the principal can run this." }, 403);
       const r = await rec(kind === "drawing" ? "sidraw" : "sievid", id); if (!r) return J({ error: "Not found" }, 404); pid = r.pid;
     }
     // abuse limits: one analysis at a time per item, and a cap per person per hour (each run calls a paid AI service)
