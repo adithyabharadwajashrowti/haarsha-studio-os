@@ -59,7 +59,7 @@ In Xcode, add **Push Notifications** and **Background Modes → Remote notificat
 
 ## 3. Push notifications (Firebase)
 
-1. Make a Firebase project in the studio's Google account and add an Android and an iOS app (bundle id `in.haarsha.haarsha_chat`).
+1. Make a Firebase project in the studio's Google account and add an Android and an iOS app (bundle id `com.haarsha.haarsha_chat`).
 2. `dart pub global activate flutterfire_cli && flutterfire configure` (writes the Firebase files; they are kept out of git).
 3. iOS: in Firebase > Project settings > Cloud Messaging, upload an APNs key from the Apple Developer account.
 4. Firebase > Project settings > Service accounts > Generate new private key. Keep the JSON file safe; it goes into a Supabase secret below and nowhere else.
