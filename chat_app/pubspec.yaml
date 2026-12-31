@@ -1,0 +1,48 @@
+name: haarsha_chat
+description: Haarsha Architects project chat for the studio, clients, contractors and consultants.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+# Versions are left for `flutter pub add` to pick, so they are the latest that work together on your Flutter:
+#
+#   flutter pub add supabase_flutter flutter_riverpod go_router drift drift_flutter firebase_core firebase_messaging \
+#     flutter_local_notifications flutter_image_compress record just_audio image_picker file_picker path_provider \
+#     cached_network_image flutter_secure_storage url_launcher uuid intl
+#   flutter pub add --dev drift_dev build_runner flutter_lints
+#
+# It rewrites the two lists below with exact versions. Commit the result and pubspec.lock.
+dependencies:
+  flutter:
+    sdk: flutter
+  supabase_flutter:            # sign-in, database, Realtime, storage, Edge Functions
+  flutter_riverpod:            # state
+  go_router:                   # navigation and deep links from notifications
+  drift:                       # local cache of chats and messages (SQLite)
+  drift_flutter:               # opens the Drift database on iOS and Android
+  firebase_core:
+  firebase_messaging:          # push (FCM; iOS through APNs)
+  flutter_local_notifications: # notifications while the app is open
+  flutter_image_compress:      # images to about 1080 px before upload
+  record:                      # voice notes (AAC .m4a)
+  just_audio:                  # voice note playback
+  image_picker:                # camera and gallery
+  file_picker:                 # documents and drawings
+  path_provider:               # temporary files for recordings
+  cached_network_image:        # image cache keyed by attachment id
+  flutter_secure_storage:      # keeps the session in the phone's secure storage
+  url_launcher:                # open PDFs and drawings in the phone's viewer
+  uuid:                        # client ids for messages and files
+  intl:                        # dates and times
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  drift_dev:
+  build_runner:
+  flutter_lints:
+
+flutter:
+  uses-material-design: true
