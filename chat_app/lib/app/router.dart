@@ -1,0 +1,54 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../features/auth/auth_screens.dart';
+import '../features/chat/chat_screen.dart';
+import '../features/chat/tickets_and_search.dart';
+import '../features/conversations/conversations_screen.dart';
+import '../features/conversations/group_info_screen.dart';
+import '../features/notifications/push.dart';
+import '../shared/supabase/client.dart';
+
+/// Links: /c/<id> opens a chat (from a notification), /invite?code=XXXX opens the invite form filled in.
+final routerProvider = Provider<GoRouter>((ref) {
+  final sb = ref.watch(sbProvider);
+  final refresh = ValueNotifier(0);
+  final sub = sb.auth.onAuthStateChange.listen((_) => refresh.value++);
+  ref.onDispose(() {
+    sub.cancel();
+    refresh.dispose();
+  });
+  final uuid = RegExp(r'^[0-9a-f-]{36}$');
+  return GoRouter(
+    refreshListenable: refresh,
+    redirect: (context, s) {
+      final signedIn = sb.auth.currentSession != null;
+      final open = s.matchedLocation == '/sign-in' || s.matchedLocation == '/invite';
+      if (!signedIn && !open) return '/sign-in';
+      if (signedIn && s.matchedLocation == '/sign-in') return '/';
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/', builder: (_, __) => const ConversationsScreen()),
+      GoRoute(path: '/sign-in', builder: (_, __) => const SignInScreen()),
+      GoRoute(path: '/invite', builder: (_, s) => InviteScreen(code: s.uri.queryParameters['code'])),
+      GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
+      GoRoute(path: '/new', builder: (_, __) => const NewChatScreen()),
+      GoRoute(path: '/invite-someone', builder: (_, s) => InviteSomeoneScreen(conversationId: s.uri.queryParameters['c'])),
+      GoRoute(
+        path: '/c/:id',
+        redirect: (_, s) => uuid.hasMatch(s.pathParameters['id'] ?? '') ? null : '/',
+        builder: (_, s) {
+          ref.read(pushProvider).openChat = s.pathParameters['id'];
+          return ChatScreen(key: ValueKey(s.pathParameters['id']), conversationId: s.pathParameters['id']!);
+        },
+        routes: [
+          GoRoute(path: 'info', builder: (_, s) => GroupInfoScreen(conversationId: s.pathParameters['id']!)),
+          GoRoute(path: 'tickets', builder: (_, s) => TicketsScreen(conversationId: s.pathParameters['id']!)),
+          GoRoute(path: 'search', builder: (_, s) => SearchScreen(conversationId: s.pathParameters['id']!)),
+        ],
+      ),
+    ],
+  );
+});

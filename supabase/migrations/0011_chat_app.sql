@@ -148,7 +148,7 @@ create table if not exists public.chat_invites (
   code_hash text not null unique,                              -- sha-256 of the code; the code is shown once to the studio
   conversation_id uuid references public.chat_conversations (id),
   kind text not null check (kind in ('client', 'contractor', 'consultant', 'vendor')),
-  email text check (email is null or email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  email text not null check (email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' and email = lower(email)),   -- the account is made for this address only
   company text not null default '' check (length(company) <= 80),
   expires_at timestamptz not null,
   max_uses integer not null default 1 check (max_uses between 1 and 50),
@@ -463,9 +463,10 @@ declare code text := upper(substr(translate(encode(extensions.gen_random_bytes(1
 begin
   if not public.chat_is_studio() then raise exception 'Invites come from the studio' using errcode = '42501'; end if;
   if p_conv is not null and not (public.chat_is_admin(p_conv) or public.is_boss()) then raise exception 'Only a group admin can invite to this chat' using errcode = '42501'; end if;
+  if coalesce(btrim(p_email), '') = '' then raise exception 'Enter the person''s email: the invite works only for that address' using errcode = '23514'; end if;
   if length(code) < 10 then code := upper(substr(md5(random()::text || clock_timestamp()::text), 1, 10)); end if;
   insert into public.chat_invites (code_hash, conversation_id, kind, email, company, expires_at, max_uses, created_by)
-  values (encode(extensions.digest(code, 'sha256'), 'hex'), p_conv, p_kind, nullif(lower(btrim(p_email)), ''), left(coalesce(p_company, ''), 80),
+  values (encode(extensions.digest(code, 'sha256'), 'hex'), p_conv, p_kind, lower(btrim(p_email)), left(coalesce(p_company, ''), 80),
           now() + make_interval(days => least(greatest(coalesce(p_days, 7), 1), 30)), least(greatest(coalesce(p_uses, 1), 1), 50), auth.uid());
   return code;
 end $$;

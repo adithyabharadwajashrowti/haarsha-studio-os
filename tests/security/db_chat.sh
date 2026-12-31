@@ -97,3 +97,4 @@ ok '…a contractor cannot invite people' "$(as 41 "$FX select public.chat_creat
 ok 'the push queue is not readable from the app' "$(as 15 "$FX select count(*) from public.chat_push_queue;")" 'permission denied'
 ok 'sending queues a push for the other members' "$(as 40 "$FX $(send $C1 $(U 40)) reset role; select count(*) from public.chat_push_queue;")" '^3'
 ok 'the website (not signed in) can reach none of it' "$(as anon "select count(*) from public.chat_messages;")" 'permission denied'
+ok 'an invite must name the email it is for' "$(as 15 "$FX select public.chat_create_invite('$C1','contractor','','',7,1);")" 'Enter the person'

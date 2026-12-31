@@ -8,11 +8,12 @@ environment:
 
 # Versions are left for `flutter pub add` to pick, so they are the latest that work together on your Flutter:
 #
-#   flutter pub add supabase_flutter flutter_riverpod go_router drift drift_flutter firebase_core firebase_messaging \
-#     flutter_local_notifications flutter_image_compress record just_audio image_picker file_picker path_provider \
+#   flutter pub add supabase_flutter 'flutter_riverpod:^2.6.1' go_router drift drift_flutter firebase_core firebase_messaging \
+#     'flutter_local_notifications:^19.0.0' flutter_image_compress record just_audio image_picker file_picker path_provider \
 #     cached_network_image flutter_secure_storage url_launcher uuid intl
 #   flutter pub add --dev drift_dev build_runner flutter_lints
 #
+# Riverpod is held at 2.x and local notifications at 19.x because the code uses their APIs from those versions.
 # It rewrites the two lists below with exact versions. Commit the result and pubspec.lock.
 dependencies:
   flutter:

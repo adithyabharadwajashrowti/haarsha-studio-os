@@ -10,7 +10,7 @@ shared, approvals, @mention tickets and site photos show up in the dashboard.
 chat_app/
 ├── pubspec.yaml
 ├── analysis_options.yaml
-├── supabase/functions/                 Edge Functions this app needs (written with the Dart step)
+(Edge Functions live in the repo's supabase/functions/chat-* and _shared, next to the Studio OS ones)
 │   ├── chat-redeem-invite/             invite code + email + password → account (public sign-ups stay off)
 │   ├── chat-file-link/                 checks membership, records the download, returns a 10-minute signed link
 │   ├── chat-push/                      reads chat_push_queue, sends FCM (APNs through FCM), skips muted and blocked

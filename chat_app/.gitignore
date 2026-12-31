@@ -1,0 +1,8 @@
+env.json
+*.g.dart
+.dart_tool/
+build/
+.flutter-plugins*
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+lib/firebase_options.dart
