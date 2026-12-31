@@ -55,6 +55,24 @@ jobs:
           printf '{"SUPABASE_URL":"%s","SUPABASE_ANON_KEY":"%s","FIREBASE_API_KEY":"AIzaSyDbtiRBBNN54yShbpdadbAXxuJ6QT1rDzE","FIREBASE_APP_ID":"1:715837954782:android:35a4cb26241f3c23e7c04f","FIREBASE_SENDER_ID":"715837954782","FIREBASE_PROJECT_ID":"haarsha-studio"}' "$URL" "$KEY" > env.json
           flutter build apk --release --dart-define-from-file=env.json
           cp build/app/outputs/flutter-apk/app-release.apk ../Haarsha-chat.apk
+      - name: Let the virtual phone use hardware speed
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Open the app on a virtual Android phone and check it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          working-directory: .
+          script: bash .github/scripts/smoke.sh Haarsha-chat.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: phone-check, path: smoke/, if-no-files-found: ignore }
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: chat-app-${{ github.run_number }}
