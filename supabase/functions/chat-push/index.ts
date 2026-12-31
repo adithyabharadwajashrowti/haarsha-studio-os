@@ -1,7 +1,8 @@
 // chat-push: sends phone notifications for new chat messages, from chat_push_queue (filled by the database).
 // Called by a Database Webhook on chat_push_queue INSERT, and by a once-a-minute cron as a backstop; both send the
 // header x-push-secret. Uses FCM HTTP v1 (iPhones through FCM's APNs link).
-// Secrets: CHAT_PUSH_SECRET, FCM_SERVICE_ACCOUNT (the Firebase service account JSON).
+// Secrets: FCM_SERVICE_ACCOUNT (the Firebase service account JSON). The shared password is checked against the
+// database vault ('chat_push_secret', migration 0014); CHAT_PUSH_SECRET, if set, is accepted too.
 // Deploy: supabase functions deploy chat-push --no-verify-jwt
 import { admin, env, json } from "../_shared/util.ts";
 
@@ -41,10 +42,16 @@ const preview = (m: Row, name: string): string => {
 };
 
 Deno.serve(async (req) => {
-  if (!sameSecret(req.headers.get("x-push-secret") ?? "", env("CHAT_PUSH_SECRET"))) return json({ error: "forbidden" }, 403);
+  const given = req.headers.get("x-push-secret") ?? "";
+  const db = admin();
+  let ok = sameSecret(given, Deno.env.get("CHAT_PUSH_SECRET") ?? "");
+  if (!ok && given.length === 64) {
+    const { data } = await db.rpc("chat_push_secret_ok", { p: given });
+    ok = data === true;
+  }
+  if (!ok) return json({ error: "forbidden" }, 403);
   let sa: Row;
   try { sa = JSON.parse(env("FCM_SERVICE_ACCOUNT")); } catch { return json({ error: "Push is not set up yet." }, 503); }
-  const db = admin();
   const { data: queue } = await db.from("chat_push_queue").select("*").is("sent_at", null).lt("attempts", 5).order("id").limit(100);
   let sent = 0;
   for (const q of queue ?? []) {

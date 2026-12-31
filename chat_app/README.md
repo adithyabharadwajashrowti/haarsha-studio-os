@@ -80,7 +80,8 @@ supabase secrets set CHAT_PUSH_SECRET="<a long random string>"
 supabase secrets set FCM_SERVICE_ACCOUNT="$(cat path/to/service-account.json)"
 ```
 
-Then Database > Webhooks > Create: table `chat_push_queue`, event Insert, type Supabase Edge Function `chat-push`,
+Done by migration 0014 (no webhook to set up): each new queue row calls `chat-push` with a password kept in the database vault.
+Old manual route, not needed: Database > Webhooks > Create: table `chat_push_queue`, event Insert, type Supabase Edge Function `chat-push`,
 header `x-push-secret` = the same random string. (A once-a-minute cron calling the same function catches any missed ones; optional.)
 
 Keep "Allow new users to sign up" **off** in Authentication settings: outsiders only get accounts through invite codes.

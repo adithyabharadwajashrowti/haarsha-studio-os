@@ -33,6 +33,13 @@ The studio's three files (crosswalk, consultant tracker, deliverables list) are 
 - Database: migration `0013_consultant_tracker.sql` (collection `ctrack`, with its own guard). Tests: `tests/security/consultants_flow.py`, `tests/security/db_ctrack.sh`.
 - To decide with Harsha: the default packages per project type, and who accepts each package.
 
+## Chat app notifications (1 Jan 2027)
+
+- Firebase project **Haarsha Studio** (`haarsha-studio`, free Spark plan), owner adithyabharadwajashrowti@gmail.com for now. To hand over: Project settings > Users and permissions > add the studio's Google account as Owner, then remove Adithya.
+- Android app `com.haarsha.haarsha_chat` registered. Its public identifiers are in `.github/workflows/chat-app-android.yml`; GitHub builds the APK into Releases.
+- Migration 0014: new chat messages call `chat-push` through pg_net, with a password in the vault (`chat_push_secret`); nobody copies it. Backup `backup.snap_20270101b_*`.
+- Secret `FCM_SERVICE_ACCOUNT` (Firebase > Service accounts > Generate new private key) goes only into Supabase Edge Function secrets.
+
 ## What needs paying for (left out on purpose)
 
 - **Supabase Pro**, about ₹2,100 a month. The free plan pauses after a week without use, has a smaller storage limit and no daily backups. Upgrade before handover.
