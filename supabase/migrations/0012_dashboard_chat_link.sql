@@ -105,7 +105,7 @@ create or replace function public.chat_drawing_receipts(p_pid text) returns seto
 
 -- 4 -------------------------------------------------------------------------------------------------------------
 -- storage used: by space, and studio documents by project (the principal only)
-create or replace function public.studio_storage_usage() returns jsonb language plpgsql stable security definer set search_path = public, storage, pg_temp as $$
+create or replace function public.studio_storage_usage() returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare out jsonb;
 begin
   if not public.is_boss() then raise exception 'Only the principal can see this' using errcode = '42501'; end if;
