@@ -4,7 +4,7 @@
 // In DEMO mode these get sample records. In LIVE mode they start empty and fill from imports and WhatsApp.
 window.HA = window.HA || {};
 (function () {
-  HA.EXTRA_COLS = ['drawings', 'changes', 'questions', 'messages', 'groups', 'feestages', 'pcusage', 'pcdevices', 'sirooms', 'sitasks', 'siinsp', 'sievid', 'sifind', 'sidraw', 'simat', 'moms', 'cdecisions', 'consults', 'materials', 'snags', 'timesheets', 'checklist', 'rates', 'sitechecks'];
+  HA.EXTRA_COLS = ['drawings', 'changes', 'questions', 'messages', 'groups', 'feestages', 'pcusage', 'pcdevices', 'sirooms', 'sitasks', 'siinsp', 'sievid', 'sifind', 'sidraw', 'simat', 'moms', 'cdecisions', 'consults', 'materials', 'snags', 'timesheets', 'checklist', 'rates', 'sitechecks', 'ctrack'];
   HA.DISC = ['Architectural', 'Structural', 'Electrical', 'Plumbing', 'Automation', 'HVAC', 'Interior', 'Landscape'];
   HA.CH_STEPS = ['Logged', 'Client confirmed', 'Drawings revised', 'Verified at site'];
   HA.FEE_STD = [ // standard stage-wise schedule offered when a project has none

@@ -155,8 +155,9 @@
     const locked = d && ['Issued', 'Superseded', 'Approved', 'In review'].includes(HA.dwState(d));
     const F = locked ? [{ k: 'note', l: 'Note', full: 1 }] : [
       { k: 'no', l: 'Drawing number (for example A-105)', req: 1 }, { k: 'title', l: 'Title', req: 1 }, { k: 'disc', l: 'Discipline', t: 'select', o: HA.DISC, req: 1 },
-      { k: 'rev', l: 'Revision', def: 'R00' }, { k: 'author', l: 'Prepared by', t: 'select', o: HA.oTeam(), def: db().me, req: 1 }, ...(HA.pkgField ? HA.pkgField(p) : []), { k: 'note', l: 'Note', full: 1 }];
+      { k: 'rev', l: 'Revision', def: 'R00' }, { k: 'author', l: 'Prepared by', t: 'select', o: HA.oTeam(), def: db().me, req: 1 }, ...(HA.pkgField ? HA.pkgField(p) : []), ...(HA.consField ? HA.consField(p, d) : []), { k: 'note', l: 'Note', full: 1 }];
     HA.form(d ? 'Drawing ' + d.no + ' ' + (d.rev || '') : 'Add drawing', F, d, o => {
+      if (HA.consViewsIn) { const v = HA.consViewsIn(o); if (v === false) return false; }   // crosswalk views typed: checked against the studio's list
       if (d) { Object.assign(d, o); return; }
       db().drawings.push(Object.assign({ id: HA.nid('dw'), pid: p.id, status: 'In progress', released: '', executed: '', recipients: [] }, o));
       HA.act('drawing', `${o.no} ${o.title} started (${o.rev})`, p.id);
@@ -205,23 +206,30 @@
     if (!HA.canIssue(p)) { HA.toast('Only the project lead, the acting lead, an Associate or the principal can issue drawings.'); return; }
     if (!d.checker || d.checker === d.author || d.checkedBy !== d.checker) { HA.toast('This drawing needs an independent check before it can be issued.'); return; }
     const prev = db().drawings.filter(x => x.pid === d.pid && x.no === d.no && x.id !== d.id && HA.dwState(x) === 'Issued');
+    const tracked = !!(HA.consOn && HA.consOn(p)), openFor = pur => (tracked ? HA.consPending(p, d, pur) : []);
+    const open0 = openFor(d.purpose || 'GFC');
     HA.form('Issue ' + d.no + ' ' + (d.rev || ''), [
       { k: 'purpose', l: 'Issued for', t: 'select', o: HA.DW_PURPOSE, def: d.purpose || 'GFC', req: 1 },
       { k: 'released', l: 'Issue date', t: 'date', def: T(), req: 1 },
       { k: 'recipients', l: 'Recipients (comma separated: contractor, consultant, client…)', req: 1, full: 1 },
-      { k: 'cleared', l: 'Consultants', t: 'checks', o: [['yes', 'Consultant inputs are cleared for this issue (needed for GFC)']] },
+      ...(tracked ? [{ k: 'consnote', l: 'Consultant inputs still open: if you release now, say why (recorded with the issue)', t: 'textarea', full: 1 }]
+        : [{ k: 'cleared', l: 'Consultants', t: 'checks', o: [['yes', 'Consultant inputs are cleared for this issue (needed for GFC)']] }]),
       { k: 'file', l: 'File name', full: 1 }
     ], { purpose: d.purpose || 'GFC', recipients: recips(prev[0] || {}).map(r => r.name).join(', '), file: '' }, o => {
       const names = o.recipients.split(',').map(s => s.trim()).filter(Boolean).slice(0, 30);
       if (!names.length) { HA.fieldErr(document.getElementById('f_recipients'), 'Add at least one recipient.'); return false; }
-      if (o.purpose === 'GFC' && !(o.cleared || []).length) { HA.fieldErr(document.getElementById('f_cleared'), 'A Good for construction issue needs consultant inputs cleared.'); return false; }
+      const open = openFor(o.purpose), note = String(o.consnote || '').trim().slice(0, 500);
+      if (tracked && open.length && o.purpose !== 'INF' && note.length < 10) { HA.fieldErr(document.getElementById('f_consnote'), `${open.length} consultant input${open.length > 1 ? 's are' : ' is'} not accepted yet (${open.slice(0, 6).map(x => x.id).join(', ')}${open.length > 6 ? '…' : ''}). Say why it can go now, or wait for them.`); return false; }
+      if (!tracked && o.purpose === 'GFC' && !(o.cleared || []).length) { HA.fieldErr(document.getElementById('f_cleared'), 'A Good for construction issue needs consultant inputs cleared.'); return false; }
       const file = o.file || HA.dwFile(d, p, o.purpose, o.released);
       if (!HA.dwFileOK(file)) { HA.fieldErr(document.getElementById('f_file'), 'Use the studio file name, for example ' + HA.dwFile(d, p, o.purpose, o.released) + '. Leave it blank to use that.'); return false; }
-      Object.assign(d, { status: 'Issued', purpose: o.purpose, released: o.released, issuer: db().me, issuedAt: HA.stamp(), cleared: !!(o.cleared || []).length, file,
+      Object.assign(d, { status: 'Issued', purpose: o.purpose, released: o.released, issuer: db().me, issuedAt: HA.stamp(), cleared: tracked ? !open.length : !!(o.cleared || []).length, file,
+        ...(tracked ? { consCheck: { at: HA.stamp(), by: db().me, purpose: o.purpose, open: open.map(x => x.id), note: open.length ? note : '' } } : {}),
         recipients: names.map(n => ({ name: n.slice(0, 80), ack: '' })) });
       prev.forEach(x => { x.status = 'Superseded'; x.supersededBy = d.id; });
       HA.act('drawing', `${d.no} ${d.rev} issued (${o.purpose}) to ${names.join(', ')}${prev.length ? '; ' + prev.map(x => x.rev).join(', ') + ' superseded' : ''}`, d.pid);
-    }, { sub: `Checked by ${esc(HA.pname(d.checker))}. Leave the file name blank to use ${esc(HA.dwFile(d, p, d.purpose || 'GFC', T()))}.` });
+    }, { sub: `Checked by ${esc(HA.pname(d.checker))}. Leave the file name blank to use ${esc(HA.dwFile(d, p, d.purpose || 'GFC', T()))}.`
+      + (tracked ? (open0.length ? `<br><b style="color:var(--red);font-weight:500">${open0.length} consultant input${open0.length > 1 ? 's' : ''} not accepted yet</b> for ${esc(d.purpose || 'GFC')}: ${open0.slice(0, 8).map(x => esc(x.id + ' ' + x.name + ' (' + x.status + ')')).join('; ')}${open0.length > 8 ? '…' : ''}` : '<br>Every consultant input for this drawing is accepted or not needed.') : '') });
   };
   HA.A.dwack = el => {
     const d = findDw(el.dataset.id), R = d && recips(d), i = +el.dataset.i; if (!d || !R || !R[i] || HA.dwState(d) !== 'Issued') return;
@@ -230,7 +238,7 @@
   HA.A.dwnewrev = el => {
     const d = findDw(el.dataset.id); if (!d || HA.dwState(d) !== 'Issued') return;
     const n = db().drawings.filter(x => x.pid === d.pid && x.no === d.no).reduce((m, x) => Math.max(m, revNo(x.rev)), revNo(d.rev)) + 1;
-    const nd = { id: HA.nid('dw'), pid: d.pid, no: d.no, title: d.title, disc: d.disc, rev: revStr(n), author: db().me, status: 'In progress', released: '', executed: '', recipients: [], supersedes: d.id, note: '', ...(d.pkg ? { pkg: d.pkg } : {}) };
+    const nd = { id: HA.nid('dw'), pid: d.pid, no: d.no, title: d.title, disc: d.disc, rev: revStr(n), author: db().me, status: 'In progress', released: '', executed: '', recipients: [], supersedes: d.id, note: '', ...(d.pkg ? { pkg: d.pkg } : {}), ...(Array.isArray(d.views) ? { views: d.views.slice() } : {}) };
     db().drawings.push(nd); HA.act('drawing', `${d.no} ${nd.rev} started from ${d.rev}`, d.pid); HA.save(); HA.render();
     HA.toast(`${d.no} ${nd.rev} started. ${d.rev} stays the current issue until ${nd.rev} is checked and issued.`);
   };
@@ -239,7 +247,7 @@
 
   // ============================================================== Action Centre
   // opens the project on the tab the item is about
-  HA.A.ac_pmgo = el => { const pid = el.dataset.pid, tab = el.dataset.id; if (!HA.proj(pid)) return; HA.ui.ws = HA.ui.ws || {}; HA.ui.ws[pid] = ['team', 'drawreg', 'registers', 'fees', 'chat', 'call', 'checks'].includes(tab) ? tab : 'overview'; if (location.hash !== '#p-' + pid) location.hash = 'p-' + pid; else HA.render(); };
+  HA.A.ac_pmgo = el => { const pid = el.dataset.pid, tab = el.dataset.id; if (!HA.proj(pid)) return; HA.ui.ws = HA.ui.ws || {}; HA.ui.ws[pid] = ['team', 'drawreg', 'registers', 'fees', 'chat', 'call', 'checks', 'cons'].includes(tab) ? tab : 'overview'; if (location.hash !== '#p-' + pid) location.hash = 'p-' + pid; else HA.render(); };
   const base = HA.actionItems;
   HA.actionItems = () => {
     const X = base(), D = db(), R = D.resolved || {}, A = D.assigned || {};

@@ -23,6 +23,16 @@ The **site inspection app** (`inspect.html`) installs the same way on the inspec
 | Website | Yes (19 placeholders marked) | Yes: enquiries go into Studio OS as leads | Real text and photos, domain switch |
 | WhatsApp → projects | Yes | Function deployed, locked until Meta keys are added | Meta business setup (Harsha's business) |
 
+## Consultant deliverables (v17, built 1 Jan 2027, not live yet)
+
+The studio's three files (crosswalk, consultant tracker, deliverables list) are in `templates/consultants/`. `tools/consult_lib.py` turns them into `docs/consult-data.js` and stops if the two files disagree; run it again whenever the studio edits either file.
+
+- **Consultants tab** on each project: the lead picks the packages used (a draft set is suggested), names each firm, owner and reviewer, and updates each deliverable. "Not needed" needs a reason, "Revise" a resubmission date, received states a date. Only the lead, an issuer, the package reviewer or Harsha can accept; who and when are recorded by the system and every change is kept.
+- **At release** the issue form lists the inputs not yet accepted for that drawing (up to Design for approval, Tender for tender, Issue for construction). The lead can still release, but must write why; the open list and the note are kept with the issue. Projects that have not started the tracker keep the old tick box.
+- **Downloads** give back both files in the studio's own columns, with this project's entries filled in.
+- Database: migration `0013_consultant_tracker.sql` (collection `ctrack`, with its own guard). Tests: `tests/security/consultants_flow.py`, `tests/security/db_ctrack.sh`.
+- To decide with Harsha: the default packages per project type, and who accepts each package.
+
 ## What needs paying for (left out on purpose)
 
 - **Supabase Pro**, about ₹2,100 a month. The free plan pauses after a week without use, has a smaller storage limit and no daily backups. Upgrade before handover.
