@@ -25,7 +25,7 @@ flutter create . --org in.haarsha --project-name haarsha_chat --platforms androi
 git checkout lib/main.dart && rm -f test/widget_test.dart
 # the command in pubspec.yaml, which fills in versions:
 flutter pub add supabase_flutter 'flutter_riverpod:^2.6.1' go_router drift drift_flutter firebase_core firebase_messaging \
-  'flutter_local_notifications:^19.0.0' flutter_image_compress record just_audio image_picker file_picker path_provider \
+  'flutter_local_notifications:^19.0.0' flutter_image_compress record just_audio image_picker 'file_picker:^10.0.0' path_provider \
   cached_network_image flutter_secure_storage url_launcher uuid intl
 flutter pub add --dev drift_dev build_runner flutter_lints
 dart run build_runner build --delete-conflicting-outputs   # makes lib/shared/db/database.g.dart

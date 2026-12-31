@@ -37,9 +37,8 @@ class SyncEngine {
             final c = r['chat_conversations'];
             if (c is! Map) continue;
             ids.add(c['id'] as String);
-            b.insert(
-              db.convs,
-              ConvsCompanion.insert(
+            // syncedChangeSeq and preview are this phone's own: not in the row, so an update keeps them
+            final row = ConvsCompanion.insert(
                 id: c['id'] as String,
                 kind: c['kind'] as String,
                 projectId: Value(c['project_id'] as String?),
@@ -52,14 +51,8 @@ class SyncEngine {
                 myReadSeq: Value(asInt(r['last_read_seq'])),
                 mutedUntil: Value(ts(r['muted_until'])),
                 hasLeft: Value(r['left_at'] != null),
-              ),
-              onConflict: DoUpdate.withExcluded((old, ex) => ConvsCompanion.custom(
-                    kind: ex.kind, projectId: ex.projectId, title: ex.title, avatarPath: ex.avatarPath,
-                    lastSeq: ex.lastSeq, changeSeq: ex.changeSeq, lastMessageAt: ex.lastMessageAt,
-                    myRole: ex.myRole, myReadSeq: ex.myReadSeq, mutedUntil: ex.mutedUntil, hasLeft: ex.hasLeft,
-                    // syncedChangeSeq and preview are this phone's own: kept
-                  )),
-            );
+              );
+            b.insert(db.convs, row, onConflict: DoUpdate((_) => row));
           }
         });
         if (ids.isEmpty) return;
