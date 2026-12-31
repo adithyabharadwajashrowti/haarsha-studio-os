@@ -2,6 +2,12 @@
 class Env {
   static const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+  // Firebase (push). Public identifiers, the same ones every installed copy carries; empty = push off.
+  static const firebaseApiKey = String.fromEnvironment('FIREBASE_API_KEY');
+  static const firebaseAppId = String.fromEnvironment('FIREBASE_APP_ID');
+  static const firebaseSenderId = String.fromEnvironment('FIREBASE_SENDER_ID');
+  static const firebaseProjectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
+  static bool get pushReady => firebaseApiKey.isNotEmpty && firebaseAppId.isNotEmpty && firebaseSenderId.isNotEmpty && firebaseProjectId.isNotEmpty;
   static bool get ready => supabaseUrl.startsWith('https://') && supabaseAnonKey.isNotEmpty;
 
   // limits that keep storage and data use small (Supabase Free in beta, Pro at launch)

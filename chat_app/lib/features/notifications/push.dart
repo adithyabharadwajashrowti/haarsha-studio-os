@@ -8,12 +8,20 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../app/env.dart';
 import '../../shared/supabase/client.dart';
 import '../../shared/sync/sync_engine.dart';
 import '../auth/auth_repository.dart';
 
 /// Push: the phone's FCM token is stored in chat_device_tokens (only the owner can see it); the chat-push Edge Function
 /// sends to it. A tap opens the chat. While the app is open, a small banner shows unless that chat is on screen.
+const firebaseOptions = FirebaseOptions(
+  apiKey: Env.firebaseApiKey,
+  appId: Env.firebaseAppId,
+  messagingSenderId: Env.firebaseSenderId,
+  projectId: Env.firebaseProjectId,
+);
+
 @pragma('vm:entry-point')
 Future<void> firebaseBackgroundHandler(RemoteMessage m) async {
   // nothing to do: the system shows the notification; the app syncs when opened
@@ -32,7 +40,8 @@ class PushService {
 
   Future<void> init() async {
     try {
-      await Firebase.initializeApp();
+      if (!Env.pushReady) throw StateError('no Firebase settings in this build');
+      await Firebase.initializeApp(options: firebaseOptions);
     } catch (e) {
       debugPrint('Push is off: Firebase is not configured ($e)');
       return;

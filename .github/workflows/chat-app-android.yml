@@ -51,13 +51,14 @@ jobs:
         run: |
           URL=$(grep -o "supabaseUrl: *'[^']*'" ../docs/config.js | cut -d"'" -f2)
           KEY=$(grep -o "supabaseAnonKey: *'[^']*'" ../docs/config.js | cut -d"'" -f2)
-          printf '{"SUPABASE_URL":"%s","SUPABASE_ANON_KEY":"%s"}' "$URL" "$KEY" > env.json
+          # Firebase: public app identifiers (project haarsha-studio); the private sending key lives only in Supabase
+          printf '{"SUPABASE_URL":"%s","SUPABASE_ANON_KEY":"%s","FIREBASE_API_KEY":"AIzaSyDbtiRBBNN54yShbpdadbAXxuJ6QT1rDzE","FIREBASE_APP_ID":"1:715837954782:android:35a4cb26241f3c23e7c04f","FIREBASE_SENDER_ID":"715837954782","FIREBASE_PROJECT_ID":"haarsha-studio"}' "$URL" "$KEY" > env.json
           flutter build apk --release --dart-define-from-file=env.json
           cp build/app/outputs/flutter-apk/app-release.apk ../Haarsha-chat.apk
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: chat-app-${{ github.run_number }}
           name: Haarsha chat app (Android) build ${{ github.run_number }}
-          body: Install file for Android phones. Push notifications are off until Firebase is set up.
+          body: Install file for Android phones. Notifications need the FCM_SERVICE_ACCOUNT secret in Supabase.
           files: Haarsha-chat.apk
           make_latest: true
