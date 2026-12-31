@@ -52,7 +52,7 @@ class _SignInState extends ConsumerState<SignInScreen> {
               child: const Text('Forgot password'),
             ),
             const Divider(height: 40),
-            OutlinedButton(onPressed: () => context.go('/invite'), child: const Text('I have an invite code')),
+            OutlinedButton(onPressed: () => context.push('/invite'), child: const Text('I have an invite code')),
           ]),
         ),
       );
@@ -108,7 +108,7 @@ class _InviteState extends ConsumerState<InviteScreen> {
         ],
         const SizedBox(height: 20),
         FilledButton(onPressed: _busy ? null : _go, child: Text(_busy ? 'Joining…' : 'Join')),
-        if (!signedIn) TextButton(onPressed: () => context.go('/sign-in'), child: const Text('I already have an account')),
+        if (!signedIn) TextButton(onPressed: () => context.canPop() ? context.pop() : context.go('/sign-in'), child: const Text('I already have an account')),
       ]),
     );
   }
