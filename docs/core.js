@@ -26,7 +26,7 @@
   // ---------- diagnostics: the last 50 problems, kept on this device only ----------
   // No record content, names, emails, phone numbers, tokens or file contents: just when, where and what kind of failure.
   const clean = m => String(m || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]').replace(/\+?\d[\d\s-]{7,}\d/g, '[number]').slice(0, 200);
-  HA.VERSION = 'v17 (2027-01-01, consultant deliverables)';
+  HA.VERSION = 'v18 (2027-01-01, chat-app password reset message)';
   // lookup tables are read with HA.own, so a value like "constructor" or "toString" from a record or the address bar
   // finds nothing instead of a built-in function
   HA.own = (o, k) => (o != null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined;

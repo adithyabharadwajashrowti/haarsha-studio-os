@@ -422,7 +422,8 @@
       HA.sb = sb;
       let { data: { session } } = await sb.auth.getSession();
       sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') try { sessionStorage.setItem('ha-recovery', 1); } catch (e) { } });
-      if (RECOVERY || session && sessionStorage.getItem('ha-recovery')) { try { sessionStorage.setItem('ha-recovery', 1); } catch (e) { } if (session) await newPassword(sb); }
+      let justReset = false;
+      if (RECOVERY || session && sessionStorage.getItem('ha-recovery')) { try { sessionStorage.setItem('ha-recovery', 1); } catch (e) { } if (session) { await newPassword(sb); justReset = true; } }
       if (!session) session = await loginScreen(sb);
       gate('<p class="gmsg">Loading your studio…</p>');
       const email = (session.user.email || '').toLowerCase();
@@ -437,6 +438,12 @@
         fromCache = await readCache(email);
         if (!fromCache || /jwt|expired|401/i.test(e.message || '')) throw e;
         member = fromCache.member; server = (Array.isArray(fromCache.rows) ? fromCache.rows : []).map(intake).filter(Boolean);   // an older copy is checked too
+      }
+      if ((!member || member.active === false) && justReset) {
+        // a client, contractor or consultant who reset their chat-app password: the reset email opens this page
+        await sb.auth.signOut().catch(() => { });
+        gate(`<p class="gmsg">Your new password is saved.</p><p class="gnote">Open the Haarsha app on your phone and sign in with ${esc(email)} and the new password.</p>`);
+        return;
       }
       if (!member || member.active === false) {
         gate(`<p class="gerr">You're signed in as ${esc(email)}, but this email isn't on the studio's team list yet. Ask Harsha or Adithya to add you.</p><button class="gbtn" id="gout">Sign out</button>`);
