@@ -23,7 +23,7 @@ The **site inspection app** (`inspect.html`) installs the same way on the inspec
 | Website | Yes (19 placeholders marked) | Yes: enquiries go into Studio OS as leads | Real text and photos, domain switch |
 | WhatsApp → projects | Yes | Function deployed, locked until Meta keys are added | Meta business setup (Harsha's business) |
 
-## Consultant deliverables (v17, built 1 Jan 2027, not live yet)
+## Consultant deliverables (v17, live 1 Jan 2027; backup backup.snap_20270101_*)
 
 The studio's three files (crosswalk, consultant tracker, deliverables list) are in `templates/consultants/`. `tools/consult_lib.py` turns them into `docs/consult-data.js` and stops if the two files disagree; run it again whenever the studio edits either file.
 
