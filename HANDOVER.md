@@ -59,6 +59,11 @@ Nothing here overwrites what is already in Studio OS. Run `tools/backup.sql` (wi
 - **Edge Functions → Secrets:**
   - `ANTHROPIC_API_KEY` (then redeploy `site-analyze` from this repo: it adds a confirmed-email check)
   - later, for WhatsApp: `WA_VERIFY_TOKEN`, `WA_APP_SECRET`, `WA_TOKEN`
+  - later, for email from the studio's address: `RESEND_API_KEY` (a Resend account in the studio's name, with the
+    studio's domain verified) and `MAIL_FROM` (`Haarsha Architects <studio@haarshaarchitects.com>`); then deploy
+    `send-mail` and switch Studio email on in Settings
+  - later, for phone notifications from the chat app: `FCM_SERVICE_ACCOUNT` and `CHAT_PUSH_SECRET`, plus the
+    database webhook described in `chat_app/README.md`
 
 ## Access options waiting for Harsha (not applied)
 

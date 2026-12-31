@@ -204,7 +204,15 @@
       k.handover = { date: o.date, by: db().me, to: txt(o.to).slice(0, 200), via: o.via, note: txt(o.note).slice(0, 500), at: HA.stamp(),
         list: s.done.map(d => ({ no: d.no, title: d.title, rev: d.rev, disc: d.disc, purpose: d.purpose || '', issued: d.released || '' })) };
       HA.act('drawing', `${k.name} handed over to ${k.handover.to} by ${o.via} (${s.done.length} drawings)`, p.id);
-      if (o.via === 'Email' && c?.email) setTimeout(() => { location.href = `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(`${p.name}: ${k.name}`)}&body=${encodeURIComponent(sheetText(p, k))}`; }, 50);
+      const subj = `${p.name}: ${k.name}`, to = (/[^\s,<>]+@[^\s,<>]+\.[^\s,<>]+/.exec(txt(o.to)) || [c?.email || ''])[0];
+      if (o.via === 'Email' && to && HA.mailOn?.()) {
+        // from the studio's own address: Studio OS knows it went (or shows in the Action Centre that it did not).
+        // Kept next to the handover, not in it: the handover itself is locked once recorded.
+        k.hmail = { state: 'sending', to };
+        HA.sendMail({ to, subject: subj, text: sheetText(p, k), pid: p.id }).then(r => { k.hmail = { state: 'sent', to, at: HA.stamp(), id: txt(r.id).slice(0, 80) }; HA.toast('Handover email sent from the studio’s address'); })
+          .catch(e => { k.hmail = { state: 'failed', to, at: HA.stamp(), err: txt(e.message).slice(0, 200) }; HA.toast('The handover email was not sent: ' + txt(e.message)); })
+          .finally(() => { HA.save(); HA.render(); });
+      } else if (o.via === 'Email' && to) setTimeout(() => { location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(sheetText(p, k))}`; }, 50);
     }, { sub: `${s.done.length} drawings. A handover sheet listing every drawing, revision and issue date is kept on the project. For email, your mail app opens with the list: attach the PDF set before sending.` });
   };
   const sheetText = (p, k) => `Dear ${txt(HA.contact(p.client)?.name).split(' ')[0] || 'Sir/Madam'},\n\nPlease find ${k.name} for ${p.name}, issued as one complete set:\n\n` +
@@ -237,6 +245,8 @@
           add({ key: `pkgh:${p.id}:${k.id}`, cat: 'Site and drawings', pri: 2, pid: p.id, owner: lead, what: `${k.name} is complete: hand it over to the client`, why: `All ${s.L.length} drawings are issued${s.since ? ' (last on ' + HA.fd(s.since) + ')' : ''}. Send the set to the client so the handover is on record.`, who: HA.pname(lead), action: 'Hand over the package', urgency: age ? age + ' days' : 'Today', btns: [['pmgo', 'Open the drawing register', 'drawreg']] });
           if (age >= 3 && lead !== HA.P0()) add({ key: `pkgh2:${p.id}:${k.id}`, cat: 'Site and drawings', pri: 1, pid: p.id, owner: HA.P0(), what: `${k.name} has not been handed over to the client`, why: `Complete for ${age} days. The final copies have not been sent to the client yet.`, who: HA.pname(lead), action: 'Ask the lead to hand it over', urgency: age + ' days', btns: [['pmgo', 'Open the drawing register', 'drawreg']] });
         }
+        const hm = k.handover && k.hmail;
+        if (hm && hm.state === 'failed') add({ key: `pkgm:${p.id}:${k.id}:${txt(hm.at)}`, cat: 'Site and drawings', pri: 1, pid: p.id, owner: lead, what: `The ${k.name} handover email did not reach ${hm.to}`, why: `${hm.err || 'The email service refused it.'} The handover is recorded, but the client has not been sent the set.`, who: HA.pname(lead), action: 'Send it again or by WhatsApp', urgency: 'Now', btns: [['pmgo', 'Open the drawing register', 'drawreg']] });
         const f = fin.find(x => x.pid === p.id && x.pkg === k.id);
         if (s.handed && f && !f.inv) { const acc = HA.byRole?.('Accounts Manager') || HA.P0(); add({ key: `pkgf:${p.id}:${k.id}`, cat: 'Finance', pri: 2, pid: p.id, owner: acc, what: `Invoice the ${k.name} fee`, why: `${k.name} was handed over on ${HA.fd(s.handed)}. Its fee (${HA.cr(f.amount)}) is now due.`, who: HA.pname(acc), action: 'Raise the invoice', urgency: 'Handed over ' + HA.fd(s.handed), btns: [['pmgo', 'Open the project', 'fees']] }); }
       });
@@ -433,11 +443,13 @@
       const revised = L.filter(c => c.revisedTo && c.rev !== c.revisedTo && c.status === 'Approved');
       const rows = L.map(c => {
         const [lab, cls] = ST[c.status] || [c.status, ''];
-        const ph = arr(c.photos).map((id, i) => { const d = D.docs.find(x => x.id === id); const fp = d?.file || d?.revs?.[0]?.file; return d ? `<button class="btn s g" data-a="${fp ? 'dfile' : 'chkph'}" data-path="${esc(fp || '')}" data-dl="${esc(d.name)}" data-id="${esc(d.id)}">Photo ${i + 1}</button>` : ''; }).join(' ');
+        const ph = arr(c.photos).map((id, i) => { const d = D.docs.find(x => x.id === id); const fp = d?.file || d?.revs?.[0]?.file; return d ? `<button class="btn s g" data-a="${fp ? 'dfile' : 'chkph'}" data-path="${esc(fp || '')}" data-dl="${esc(d.name)}" data-id="${esc(d.id)}">Photo ${i + 1}</button>` : ''; }).join(' ')
+          // photos sent from the Haarsha app by the contractor or the site (they mark the check received by themselves)
+          + objs(c.appPhotos).map(a => ` <button class="btn s g" data-a="chfile" data-att="${esc(a.att || '')}" title="${esc(txt(a.note))}">From ${esc(txt(a.by).split(' (')[0].slice(0, 30))}, ${esc(HA.fd(txt(a.at).slice(0, 10)))}</button>`).join('');
         const acts = [team && c.status !== 'Approved' ? `<label class="btn s${c.status === 'Waiting' || c.status === 'Redo' ? '' : ' g'}" style="cursor:pointer">Add photo<input type="file" accept="image/*,video/mp4,video/quicktime" capture="environment" multiple hidden data-chk="${esc(c.id)}"></label>` : '',
           rev && c.status === 'Received' ? `<button class="btn s" data-a="chkok" data-id="${esc(c.id)}">Approve</button> <button class="btn s g" data-a="chkredo" data-id="${esc(c.id)}">Send back</button>` : '',
           rev && c.status === 'Approved' && c.revisedTo && c.rev !== c.revisedTo ? `<button class="btn s g" data-a="chkreopen" data-id="${esc(c.id)}">Check again for ${esc(c.revisedTo)}</button>` : ''].filter(Boolean).join(' ');
-        return `<tr><td>${c.k}</td><td>${esc(c.t)}${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}${c.revNote ? `<div class="note">${esc(c.revNote)}</div>` : ''}</td><td><span class="pill ${cls}">${esc(lab)}</span>${c.sentAt ? `<div class="note">${esc(HA.first(c.sentBy))}, ${HA.fd(c.sentAt.slice(0, 10))}</div>` : ''}${c.revAt ? `<div class="note">${c.status === 'Approved' ? 'Approved' : 'Reviewed'} by ${esc(HA.first(c.revBy))}</div>` : ''}</td><td>${ph}</td><td>${acts}</td></tr>`;
+        return `<tr><td>${c.k}</td><td>${esc(c.t)}${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}${c.revNote ? `<div class="note">${esc(c.revNote)}</div>` : ''}</td><td><span class="pill ${cls}">${esc(lab)}</span>${c.sentAt ? `<div class="note">${esc(c.sentBy ? HA.first(c.sentBy) : txt(c.sentByName) || 'App')}, ${HA.fd(c.sentAt.slice(0, 10))}</div>` : ''}${c.revAt ? `<div class="note">${c.status === 'Approved' ? 'Approved' : 'Reviewed'} by ${esc(HA.first(c.revBy))}</div>` : ''}</td><td>${ph}</td><td>${acts}</td></tr>`;
       }).join('');
       return `<div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><h2 style="margin:0">${esc(no)} ${esc(f.title)} <small class="note">${esc(f.kind)} · ${esc(L[L.length - 1].rev)}</small></h2><span class="note"><b>${recv} of ${L.length}</b> received${rev ? ` · <button class="btn s g" data-a="chkedit" data-id="${esc(p.id)}" data-no="${esc(no)}">Edit checks</button>` : ''}</span></div>
         ${revised.length ? `<p class="note" style="color:var(--red)">Revised to ${esc(revised[0].revisedTo)} after ${revised.length} check${revised.length > 1 ? 's were' : ' was'} approved. Check whether any must be done again.</p>` : ''}

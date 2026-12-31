@@ -200,6 +200,8 @@ class _ChatState extends ConsumerState<ChatScreen> with WidgetsBindingObserver {
           ]),
         ),
         actions: [
+          if (conv?.kind == 'project') IconButton(tooltip: 'Drawings', icon: const Icon(Icons.architecture), onPressed: () => context.push('/c/$_conv/drawings')),
+          if (conv?.kind == 'project') IconButton(tooltip: 'Site checkpoints', icon: const Icon(Icons.fact_check_outlined), onPressed: () => context.push('/c/$_conv/checks')),
           if (isGroup) IconButton(tooltip: 'Tasks', icon: const Icon(Icons.assignment_outlined), onPressed: () => context.push('/c/$_conv/tickets')),
           IconButton(tooltip: 'Search', icon: const Icon(Icons.search), onPressed: () => context.push('/c/$_conv/search')),
         ],

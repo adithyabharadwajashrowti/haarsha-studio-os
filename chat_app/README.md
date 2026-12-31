@@ -10,8 +10,8 @@ Read `ARCHITECTURE.md` for how it fits together.
 
 | | Status |
 |---|---|
-| Database rules (`supabase/migrations/0011_chat_app.sql`) | 62 checks pass on a local copy of the database (`tests/security/db_chat.sh`). Not applied to the live database. |
-| Edge Functions (`../supabase/functions/chat-*`, next to the Studio OS ones) | Pass Deno's type check. Not deployed, not run against a real project. |
+| Database rules (`0011_chat_app.sql`, `0012_dashboard_chat_link.sql`) | 0011 is live (31 Dec). 62 + 26 checks pass on a local copy (`tests/security/db_chat.sh`, `db_chat_link.sh`). 0012 is not live yet. |
+| Edge Functions (`../supabase/functions/chat-*`, next to the Studio OS ones) | Deployed 31 Dec; they answer and refuse as designed. Push stays off until Firebase is set up. |
 | Flutter app (`lib/`) | **Written but never compiled.** No Flutter SDK could be installed where it was written. Expect a few compile errors to fix on the first `flutter analyze`. Not run on a phone. |
 
 ## 1. Make the app folders and add packages
@@ -99,7 +99,11 @@ Only the anon key goes in the app. The service role key and the Firebase service
 1. Sign in as a studio member (their Studio OS login). Their chat profile is made on first sign-in.
 2. New chat > Project, add people, then Invite someone: enter a contractor's email and send them the code.
 3. On a second phone: "I have an invite code", same email, a password. They land in the project chat.
-4. Check: a message with @name makes a task; "Ask for approval" shows OK / Not yet only to the named studio member;
+4. In Studio OS, open the project's Project chat tab: it is the same chat. Send an issued drawing from the Drawing
+   register; when the contractor opens it on the phone, the register shows who opened it and when.
+5. On the contractor's phone, open the project chat > Site checkpoints, take a photo for a check: Studio OS shows the
+   check as received with the photo.
+6. Check: a message with @name makes a task; "Ask for approval" shows OK / Not yet only to the named studio member;
    a document opened by the contractor shows up in `chat_downloads`; airplane mode then send: the message goes when back online, once.
 
 ## Stores

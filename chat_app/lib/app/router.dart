@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../features/auth/auth_screens.dart';
 import '../features/chat/chat_screen.dart';
+import '../features/chat/drawings_screen.dart';
+import '../features/chat/site_checks_screen.dart';
 import '../features/chat/tickets_and_search.dart';
 import '../features/conversations/conversations_screen.dart';
 import '../features/conversations/group_info_screen.dart';
@@ -47,6 +49,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: 'info', builder: (_, s) => GroupInfoScreen(conversationId: s.pathParameters['id']!)),
           GoRoute(path: 'tickets', builder: (_, s) => TicketsScreen(conversationId: s.pathParameters['id']!)),
           GoRoute(path: 'search', builder: (_, s) => SearchScreen(conversationId: s.pathParameters['id']!)),
+          GoRoute(path: 'drawings', builder: (_, s) => DrawingsScreen(conversationId: s.pathParameters['id']!)),
+          GoRoute(path: 'checks', builder: (_, s) => SiteChecksScreen(conversationId: s.pathParameters['id']!)),
         ],
       ),
     ],

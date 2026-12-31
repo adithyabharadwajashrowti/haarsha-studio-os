@@ -26,7 +26,7 @@
   // ---------- diagnostics: the last 50 problems, kept on this device only ----------
   // No record content, names, emails, phone numbers, tokens or file contents: just when, where and what kind of failure.
   const clean = m => String(m || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]').replace(/\+?\d[\d\s-]{7,}\d/g, '[number]').slice(0, 200);
-  HA.VERSION = 'v15 (2026-12-30, meeting with Harsha)';
+  HA.VERSION = 'v16 (2026-12-31, chat app link, stamp, clean-up)';
   // lookup tables are read with HA.own, so a value like "constructor" or "toString" from a record or the address bar
   // finds nothing instead of a built-in function
   HA.own = (o, k) => (o != null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined;
@@ -402,6 +402,13 @@
       } catch (e) { console.warn('doc upload', e); }
       F.busy = false; if (changed) HA.render?.(); if (F.again) F.kick();
     },
+    // the file itself (this device's queued copy, or the stored one), for work done in the browser such as stamping
+    async blob(path) {
+      const local = await HA.SI.idb.get('doc:' + path).catch(() => null);
+      if (local) return local;
+      const { data, error } = await HA.sb.storage.from('studio-docs').download(path);
+      if (error) throw error; return data;
+    },
     async url(path, name) {
       const local = await HA.SI.idb.get('doc:' + path).catch(() => null);
       if (local) return URL.createObjectURL(local);
@@ -410,6 +417,17 @@
     }
   };
   setInterval(() => HA.docFiles.kick(), 20000); addEventListener('online', () => HA.docFiles.kick()); setTimeout(() => HA.docFiles.kick(), 3000);
+
+  // ---------- renders at screen size ----------
+  HA.RENDER_PX = 2000;
+  HA.isRenderCat = c => /render|visuali/i.test(String(c || ''));
+  HA.shrinkImage = async (file, px = HA.RENDER_PX, q = 0.85) => {
+    const bmp = await createImageBitmap(file), k = Math.min(1, px / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+    const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', q));
+    if (!b) throw new Error('could not shrink'); return k < 1 || b.size < file.size ? b : file;   // larger than 2000 px: always reduced
+  };
 
   HA.F.doc = (preset) => HA.form('Upload document', [
     { k: 'files', l: 'Files (you can pick several)', t: 'file', req: 1, full: 1, multi: 1 }, { k: 'cat', l: 'Category', t: 'select', o: HA.DOC_CATS },
@@ -423,12 +441,17 @@
     const big = [...o.files].find(f => f.size > HA.DOCMAX);
     if (big) { HA.$('ferr').textContent = `${big.name} is ${(big.size / 1048576).toFixed(0)} MB. Files can be up to ${HA.DOCMAX / 1048576} MB; split the set or save it as a smaller PDF.`; return false; }
     const live = HA.docFiles.live();
-    for (const f of o.files) {
+    HA.blobFiles = HA.blobFiles || {};
+    for (const f0 of o.files) {
+      // renders and visualisations are kept at screen size (Harsha, 30 Dec): about 2000 px, a few hundred KB, not 20 MB
+      const shrink = HA.isRenderCat(o.cat) && /^image\/(jpeg|png|webp)$/.test(f0.type) && f0.size > 700e3;
+      const f = shrink ? new File([f0], f0.name.replace(/\.(png|webp|jpe?g)$/i, '') + '.jpg', { type: 'image/jpeg' }) : f0;
       const ex = DB.docs.find(d => d.name === f.name && d.pid === o.pid);
       const size = f.size > 1e6 ? (f.size / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1e3)) + ' KB';
-      if (f.type.startsWith('image/') || f.type === 'application/pdf') { HA.blobs = HA.blobs || {}; HA.blobs[(ex?.id || '') + f.name] = URL.createObjectURL(f); }
-      if (ex) { const r = 'R' + (ex.revs.length), file = live ? HA.docFiles.path(ex.id, r, f) : undefined; ex.revs.push({ rev: r, date: HA.today(), by: DB.me, note: 'New upload', file }); ex.rev = r; ex.date = HA.today(); ex.by = DB.me; ex.size = size; ex.mime = f.type; if (file) { ex.file = file; HA.docFiles.add(file, f); } HA.act('drawing', `${ex.name} revised to ${r}`, ex.pid); }
-      else { const d = { id: HA.nid('d'), name: f.name, cat: o.cat, pid: o.pid, cid: o.cid || (o.pid ? HA.proj(o.pid).client : ''), tags: o.tags ? o.tags.split(',').map(s => s.trim()).filter(Boolean) : [], rev: 'R0', by: DB.me, date: HA.today(), access: o.access, size, mime: f.type, revs: [{ rev: 'R0', date: HA.today(), by: DB.me, note: 'First issue' }] }; if (live) { d.file = d.revs[0].file = HA.docFiles.path(d.id, 'R0', f); HA.docFiles.add(d.file, f); } DB.docs.unshift(d); HA.act('drawing', 'Uploaded ' + d.name, d.pid); if (HA.blobs[f.name]) { HA.blobs[d.id] = HA.blobs[f.name]; } }
+      if (f.type.startsWith('image/') || f.type === 'application/pdf') { HA.blobs = HA.blobs || {}; HA.blobs[(ex?.id || '') + f.name] = URL.createObjectURL(f0); HA.blobFiles[(ex?.id || '') + f.name] = f0; }
+      const put = (path, rec) => { if (!shrink) return HA.docFiles.add(path, f0); HA.shrinkImage(f0).then(b => { if (rec) { rec.size = b.size > 1e6 ? (b.size / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b.size / 1e3)) + ' KB'; rec.note = 'Reduced to ' + HA.RENDER_PX + ' px for storage'; } HA.docFiles.add(path, b); HA.save(); }).catch(() => HA.docFiles.add(path, f0)); };
+      if (ex) { const r = 'R' + (ex.revs.length), file = live ? HA.docFiles.path(ex.id, r, f) : undefined; ex.revs.push({ rev: r, date: HA.today(), by: DB.me, note: 'New upload', file }); ex.rev = r; ex.date = HA.today(); ex.by = DB.me; ex.size = size; ex.mime = f.type; if (file) { ex.file = file; put(file, ex); } HA.act('drawing', `${ex.name} revised to ${r}`, ex.pid); }
+      else { const d = { id: HA.nid('d'), name: f.name, cat: o.cat, pid: o.pid, cid: o.cid || (o.pid ? HA.proj(o.pid).client : ''), tags: o.tags ? o.tags.split(',').map(s => s.trim()).filter(Boolean) : [], rev: 'R0', by: DB.me, date: HA.today(), access: o.access, size, mime: f.type, revs: [{ rev: 'R0', date: HA.today(), by: DB.me, note: 'First issue' }] }; if (live) { d.file = d.revs[0].file = HA.docFiles.path(d.id, 'R0', f); put(d.file, d); } DB.docs.unshift(d); HA.act('drawing', 'Uploaded ' + d.name, d.pid); if (HA.blobs[f.name]) { HA.blobs[d.id] = HA.blobs[f.name]; HA.blobFiles[d.id] = HA.blobFiles[f.name]; } }
     }
   }, { sub: 'Uploading a file with the same name to the same project adds a new revision.' });
 
