@@ -120,9 +120,43 @@ alter table public.members add constraint members_role_check check (role in (
   'Junior Architect','Interior Designer','Drafting Team','Accounts Manager','Marketing Team','Site Inspector',
   'Associate Architect','Project Coordinator','Site Architect','BIM / CAD Team','3D Visualiser','Intern'));
 
+-- 5. Site checkpoints (Harsha, 31 Dec): set when a drawing is issued for construction; photos from site against each check.
+--    Only the people who can issue the project's drawings (or its deputy) approve or send back a check.
+alter table public.records drop constraint if exists records_collection_known;
+alter table public.records add constraint records_collection_known check (collection in (
+  'approvals','waits','team','contacts','leads','projects','milestones','tasks','appts','visits','invoices','expenses',
+  'docs','templates','portfolio','campaigns','content','ideas','activity','drawings','changes','questions','messages',
+  'groups','feestages','pcusage','pcdevices','sirooms','sitasks','siinsp','sievid','sifind','sidraw','simat','meta','projfees',
+  'moms','cdecisions','consults','materials','snags','timesheets','checklist','rates','sitechecks')) not valid;
+alter table public.records validate constraint records_collection_known;
+create or replace function public.sitecheck_guard() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare p jsonb; me text := public.my_team_id(); ns text; os text;
+begin
+  if coalesce(new.collection, old.collection) <> 'sitechecks' or auth.uid() is null then return coalesce(new, old); end if;
+  select r.data into p from public.records r where r.collection = 'projects' and r.id = coalesce(new.data, old.data) ->> 'pid';
+  if public.is_boss() or coalesce(public.my_title(), '') in ('Associate Architect', 'Senior Architect')
+     or (me is not null and (me = p ->> 'projLead' or me = p ->> 'deputy' or me = p -> 'cover' ->> 'acting')) then return coalesce(new, old); end if;
+  if tg_op = 'DELETE' then raise exception 'Only the project lead or the principal can remove a site checkpoint' using errcode = '42501'; end if;
+  ns := coalesce(new.data ->> 'status', ''); os := case when tg_op = 'UPDATE' then coalesce(old.data ->> 'status', '') else '' end;
+  if ns in ('Approved', 'Redo') and ns is distinct from os then
+    raise exception 'Only the project lead or the principal can approve or send back a site checkpoint' using errcode = '42501';
+  end if;
+  if tg_op = 'UPDATE' and os = 'Approved' and ns <> 'Approved' then
+    raise exception 'Only the project lead or the principal can reopen an approved checkpoint' using errcode = '42501';
+  end if;
+  if tg_op = 'UPDATE' and (new.data -> 'revBy') is distinct from (old.data -> 'revBy') then
+    raise exception 'The reviewer is recorded by the system' using errcode = '42501';
+  end if;
+  return coalesce(new, old);
+end $$;
+revoke execute on function public.sitecheck_guard() from public, anon, authenticated;
+drop trigger if exists sitecheck_guard on public.records;
+create trigger sitecheck_guard before insert or update or delete on public.records for each row execute function public.sitecheck_guard();
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- UNDO: re-run section 7 of 0006 (enquiry_to_studio) with "set search_path = public, pg_temp";
 --       alter table public.enquiries drop column if exists brief, drop column if exists src_tag;
 --       re-run safe_file_name from 0008 (section 9) to allow .skp again;
 --       drop trigger if exists project_pkg_guard on public.records; drop function if exists public.project_pkg_guard();
+--       drop trigger if exists sitecheck_guard on public.records; drop function if exists public.sitecheck_guard();
 --       move any Intern members to another role, then re-run role_tier and members_role_check from 0009.

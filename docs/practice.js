@@ -239,7 +239,7 @@
 
   // ============================================================== Action Centre
   // opens the project on the tab the item is about
-  HA.A.ac_pmgo = el => { const pid = el.dataset.pid, tab = el.dataset.id; if (!HA.proj(pid)) return; HA.ui.ws = HA.ui.ws || {}; HA.ui.ws[pid] = ['team', 'drawreg', 'registers', 'fees', 'chat', 'call'].includes(tab) ? tab : 'overview'; if (location.hash !== '#p-' + pid) location.hash = 'p-' + pid; else HA.render(); };
+  HA.A.ac_pmgo = el => { const pid = el.dataset.pid, tab = el.dataset.id; if (!HA.proj(pid)) return; HA.ui.ws = HA.ui.ws || {}; HA.ui.ws[pid] = ['team', 'drawreg', 'registers', 'fees', 'chat', 'call', 'checks'].includes(tab) ? tab : 'overview'; if (location.hash !== '#p-' + pid) location.hash = 'p-' + pid; else HA.render(); };
   const base = HA.actionItems;
   HA.actionItems = () => {
     const X = base(), D = db(), R = D.resolved || {}, A = D.assigned || {};

@@ -373,3 +373,130 @@
     return m ? m[0] + card + html.slice(m[0].length) : card + html;
   };
 })();
+
+// Part 4: site checkpoints. When a drawing is released for construction, the checks for that work on site are set from a
+// template (DRAFT lists until Harsha sends the studio's own). Whoever is on site sends a photo for each; the studio sees from
+// anywhere what has come in and what has not, approves it or sends it back. A new revision carries the open checks over.
+(function () {
+  const esc = HA.esc, db = () => HA.db(), T = () => HA.today();
+  const arr = v => Array.isArray(v) ? v : [];
+  const objs = v => arr(v).filter(x => x && typeof x === 'object' && !Array.isArray(x));
+  const txt = v => (v == null ? '' : String(v));
+  HA.SITECHK_TPL = [
+    [/panel/i, 'Wall panelling', ['Wall surface ready, level and dry', 'Battens or framing laid out as per the drawing, levels checked', 'Electrical cut-outs and conduits done before the panels go up', 'Panels fixed, joints aligned', 'Edge trims, skirting and finish', 'Final photo, area cleaned']],
+    [/ceiling/i, 'False ceiling', ['Ceiling layout marked as per the drawing', 'Grid or framing fixed, levels checked', 'Lights, AC and fire points located before boarding', 'Boards fixed, joints taped', 'Finish and cut-outs', 'Final photo, lights on']],
+    [/floor|tile/i, 'Flooring', ['Base screed level and cured', 'Material checked against the approved sample', 'Layout and starting line as per the drawing', 'Laying in progress: levels and joints', 'Skirting and edges', 'Final photo, cleaned and protected']],
+    [/kitchen|wardrobe|joinery|unit|storage|tv/i, 'Joinery', ['Site measurements checked against the drawing', 'Carcass installed, level and plumb', 'Shutters and hardware fixed', 'Countertop or finishing panels', 'Final photo, open and closed']],
+    [/electric|lighting|data/i, 'Electrical', ['Conduits laid before plastering', 'Point positions and heights checked against the drawing', 'Boxes fixed and level', 'Wiring done, before closing', 'Switches and fixtures fitted']],
+    [/plumb|drain|toilet|sanitary|sump|septic/i, 'Plumbing', ['Pipes laid as per the drawing, before closing', 'Pressure test done', 'Slopes and outlets checked', 'Fixtures fitted']],
+    [/waterproof|terrace/i, 'Waterproofing', ['Surface prepared and cleaned', 'Waterproofing coats applied', 'Ponding test done (48 hours)', 'Protection layer laid']],
+    [/footing|column|beam|slab|structur|excavation|plinth/i, 'Structure', ['Setting out checked against the drawing', 'Reinforcement before concreting', 'Shuttering and levels before concreting', 'Concreting done, curing started']],
+    [/./, 'Site work', ['Work set out as per the drawing', 'Work in progress', 'Work complete, final photo']]
+  ];
+  const tplOf = d => HA.SITECHK_TPL.find(([re]) => re.test(`${d.title} ${d.disc}`));
+  const chk = () => objs(db().sitechecks);
+  const live = d => d && HA.dwState(d) === 'Issued' && (d.purpose === 'GFC' || !d.purpose);   // older issues have no purpose recorded: treated as for construction
+  HA.canChkReview = p => HA.canIssue(p) || db().me === p.deputy;
+
+  // set the checks for every drawing released for construction; carry open checks over to a new revision
+  HA.chkSync = p => {
+    if (!HA.canTeam(p)) return 0;
+    const D = db(); D.sitechecks = D.sitechecks || [];
+    let n = 0;
+    D.drawings.filter(d => d && d.pid === p.id && live(d)).forEach(d => {
+      const C = chk().filter(c => c.pid === p.id && c.no === d.no);
+      if (!C.length) {
+        const [, kind, L] = tplOf(d);
+        L.forEach((t, k) => D.sitechecks.push({ id: HA.nid('sc'), pid: p.id, no: d.no, title: d.title, rev: d.rev, kind, k: k + 1, t, status: 'Waiting', photos: [], created: T(), released: d.released || T() }));
+        n += L.length; HA.act('drawing', `Site checkpoints set for ${d.no} ${d.rev} (${kind}, ${L.length} checks)`, p.id);
+      } else if (C.some(c => c.rev !== d.rev)) {
+        let moved = 0;
+        C.filter(c => c.rev !== d.rev && (c.status === 'Waiting' || c.status === 'Redo')).forEach(c => { c.rev = d.rev; c.revNote = `Updated for ${d.rev}`; moved++; });
+        C.filter(c => c.rev !== d.rev && !c.revisedTo).forEach(c => { c.revisedTo = d.rev; });
+        if (moved || C.some(c => c.revisedTo === d.rev)) { n++; HA.act('drawing', `${d.no} revised to ${d.rev}: open site checkpoints carried over`, p.id); }
+      }
+    });
+    if (n) HA.save();
+    return n;
+  };
+
+  const ST = { Waiting: ['Waiting', 'w'], Received: ['Photo received', ''], Approved: ['Approved', 'ok'], Redo: ['Sent back', 'w'] };
+  HA.WS.checks = p => {
+    HA.chkSync(p);
+    const D = db(), all = chk().filter(c => c.pid === p.id), rev = HA.canChkReview(p), team = HA.canTeam(p);
+    if (!all.length) return `<div class="card"><h2>Site checkpoints</h2><p>When a drawing is issued for construction (GFC), the checks for that work on site appear here: what has to be photographed, and in what order. Whoever is on site sends a photo for each, and you can see from anywhere what has come in and what has not.</p><p class="note">No drawings have been issued for construction on this project yet.</p></div>`;
+    const by = {}; all.forEach(c => (by[c.no] = by[c.no] || []).push(c));
+    const nos = Object.keys(by).sort();
+    const tot = all.length, got = all.filter(c => c.status !== 'Waiting' && c.status !== 'Redo').length, ok = all.filter(c => c.status === 'Approved').length;
+    const cards = nos.map(no => {
+      const L = by[no].sort((a, b) => a.k - b.k), f = L[0], recv = L.filter(c => c.status === 'Received' || c.status === 'Approved').length;
+      const revised = L.filter(c => c.revisedTo && c.rev !== c.revisedTo && c.status === 'Approved');
+      const rows = L.map(c => {
+        const [lab, cls] = ST[c.status] || [c.status, ''];
+        const ph = arr(c.photos).map((id, i) => { const d = D.docs.find(x => x.id === id); const fp = d?.file || d?.revs?.[0]?.file; return d ? `<button class="btn s g" data-a="${fp ? 'dfile' : 'chkph'}" data-path="${esc(fp || '')}" data-dl="${esc(d.name)}" data-id="${esc(d.id)}">Photo ${i + 1}</button>` : ''; }).join(' ');
+        const acts = [team && c.status !== 'Approved' ? `<label class="btn s${c.status === 'Waiting' || c.status === 'Redo' ? '' : ' g'}" style="cursor:pointer">Add photo<input type="file" accept="image/*,video/mp4,video/quicktime" capture="environment" multiple hidden data-chk="${esc(c.id)}"></label>` : '',
+          rev && c.status === 'Received' ? `<button class="btn s" data-a="chkok" data-id="${esc(c.id)}">Approve</button> <button class="btn s g" data-a="chkredo" data-id="${esc(c.id)}">Send back</button>` : '',
+          rev && c.status === 'Approved' && c.revisedTo && c.rev !== c.revisedTo ? `<button class="btn s g" data-a="chkreopen" data-id="${esc(c.id)}">Check again for ${esc(c.revisedTo)}</button>` : ''].filter(Boolean).join(' ');
+        return `<tr><td>${c.k}</td><td>${esc(c.t)}${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}${c.revNote ? `<div class="note">${esc(c.revNote)}</div>` : ''}</td><td><span class="pill ${cls}">${esc(lab)}</span>${c.sentAt ? `<div class="note">${esc(HA.first(c.sentBy))}, ${HA.fd(c.sentAt.slice(0, 10))}</div>` : ''}${c.revAt ? `<div class="note">${c.status === 'Approved' ? 'Approved' : 'Reviewed'} by ${esc(HA.first(c.revBy))}</div>` : ''}</td><td>${ph}</td><td>${acts}</td></tr>`;
+      }).join('');
+      return `<div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><h2 style="margin:0">${esc(no)} ${esc(f.title)} <small class="note">${esc(f.kind)} · ${esc(L[L.length - 1].rev)}</small></h2><span class="note"><b>${recv} of ${L.length}</b> received${rev ? ` · <button class="btn s g" data-a="chkedit" data-id="${esc(p.id)}" data-no="${esc(no)}">Edit checks</button>` : ''}</span></div>
+        ${revised.length ? `<p class="note" style="color:var(--red)">Revised to ${esc(revised[0].revisedTo)} after ${revised.length} check${revised.length > 1 ? 's were' : ' was'} approved. Check whether any must be done again.</p>` : ''}
+        <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Checkpoint</th><th>Status</th><th>Photos</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    }).join('');
+    return `<div class="card" style="margin-bottom:14px"><h2>Site checkpoints <small class="note">${got} of ${tot} received · ${ok} approved</small></h2><p class="note" style="margin-top:0">Set when each drawing is issued for construction. Whoever is on site sends a photo for each check; ${rev ? 'you approve it or send it back' : 'the project lead approves it'}. Photos are kept in the project's documents.</p></div>${cards}`;
+  };
+
+  // photos: kept as project documents (so the storage rules and the record apply), then the check is marked received
+  document.addEventListener('change', async e => {
+    const inp = e.target; if (!inp?.dataset?.chk) return;
+    const c = chk().find(x => x.id === inp.dataset.chk), p = c && HA.proj(c.pid); if (!c || !p || !HA.canTeam(p)) return;
+    const F = [...inp.files].filter(f => /^image\/|^video\/(mp4|quicktime)$/.test(f.type)).slice(0, 6);
+    if (!F.length) { HA.toast('Choose a photo or a video'); return; }
+    if (F.some(f => f.size > HA.DOCMAX)) { HA.toast('That file is too large'); return; }
+    const D = db(), live = HA.docFiles?.live?.();
+    for (const f of F) {
+      const nm = `${c.no} check ${c.k}${F.length > 1 ? '-' + (F.indexOf(f) + 1) : ''}.${(f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'jpg'}`;
+      const d = { id: HA.nid('d'), name: nm, cat: 'Site Reports', pid: p.id, cid: p.client || '', tags: ['site checkpoint', c.no], rev: 'R0', by: D.me, date: T(), access: 'Project team', size: f.size, mime: f.type,
+        revs: [{ rev: 'R0', date: T(), by: D.me, note: `${c.no} ${c.rev}, check ${c.k}: ${c.t}` }] };
+      d.file = d.revs[0].file = HA.docFiles.path(d.id, 'R0', { name: nm });
+      await HA.docFiles.add(d.file, f);
+      D.docs.unshift(d); c.photos = arr(c.photos).concat(d.id);
+    }
+    c.status = 'Received'; c.sentBy = D.me; c.sentAt = HA.stamp(); delete c.revBy; delete c.revAt;
+    HA.act('drawing', `Site photo for ${c.no} check ${c.k}: ${c.t}`, p.id);
+    HA.save(); HA.render(); HA.toast(live ? 'Photo saved. It uploads in the background.' : 'Photo saved');
+  });
+  HA.A.chkph = () => HA.toast('This photo is not on this device yet.');
+  const review = (el, status, note) => { const c = chk().find(x => x.id === el.dataset.id), p = c && HA.proj(c.pid); if (!p || !HA.canChkReview(p)) return; c.status = status; c.revBy = db().me; c.revAt = HA.stamp(); c.note = note || ''; HA.act('drawing', `${c.no} check ${c.k} ${status === 'Approved' ? 'approved' : 'sent back'}`, p.id); HA.save(); HA.render(); };
+  HA.A.chkok = el => review(el, 'Approved');
+  HA.A.chkredo = el => HA.form('Send back', [{ k: 'note', l: 'What needs to be done again', t: 'textarea', req: 1, full: 1 }], {}, o => { review(el, 'Redo', txt(o.note).trim().slice(0, 500)); });
+  HA.A.chkreopen = el => { const c = chk().find(x => x.id === el.dataset.id), p = c && HA.proj(c.pid); if (!p || !HA.canChkReview(p)) return; c.status = 'Waiting'; c.rev = c.revisedTo; c.revNote = 'Check again for ' + c.revisedTo; HA.save(); HA.render(); };
+  HA.A.chkedit = el => {
+    const p = HA.proj(el.dataset.id), no = el.dataset.no; if (!p || !HA.canChkReview(p)) return;
+    const L = chk().filter(c => c.pid === p.id && c.no === no).sort((a, b) => a.k - b.k);
+    HA.form('Checks for ' + no, [{ k: 'list', l: 'One check per line, in order. Checks that already have photos are kept.', t: 'textarea', full: 1 }], { list: L.map(c => c.t).join('\n') }, o => {
+      const want = txt(o.list).split('\n').map(s => s.trim().slice(0, 200)).filter(Boolean).slice(0, 30); if (!want.length) return false;
+      const D = db(), f = L[0];
+      D.sitechecks = D.sitechecks.filter(c => !(c.pid === p.id && c.no === no && !want.includes(c.t) && !arr(c.photos).length));
+      want.forEach((t, i) => { const c = D.sitechecks.find(x => x.pid === p.id && x.no === no && x.t === t); if (c) c.k = i + 1; else D.sitechecks.push({ id: HA.nid('sc'), pid: p.id, no, title: f.title, rev: f.rev, kind: f.kind, k: i + 1, t, status: 'Waiting', photos: [], created: T(), released: f.released }); });
+      HA.act('drawing', `Site checkpoints for ${no} edited`, p.id);
+    });
+  };
+
+  // reminders: nothing received two weeks after release (whoever leads site coordination), photos waiting for review (the lead)
+  const base = HA.actionItems;
+  HA.actionItems = () => {
+    const X = base(), D = db(), Rz = D.resolved || {}, A = D.assigned || {}, boss = HA.isBoss(), me = D.me;
+    const add = o => { if (!boss && o.owner !== me) return; const r = HA.own(Rz, o.key); if (r && (r === 'done' || HA.days(r) > 0)) return; o.asg = HA.own(A, o.key); X.push(o); };
+    const by = {}; chk().forEach(c => { (by[c.pid + '|' + c.no] = by[c.pid + '|' + c.no] || []).push(c); });
+    Object.values(by).forEach(L => {
+      const p = HA.proj(L[0].pid); if (!p || p.stage === 'Archived') return;
+      const lead = HA.lead(p), wait = L.filter(c => c.status === 'Waiting' || c.status === 'Redo'), rec = L.filter(c => c.status === 'Received');
+      const age = L[0].released ? -HA.days(L[0].released) : 0;
+      if (wait.length === L.length && age >= 14) add({ key: `chkw:${p.id}:${L[0].no}`, cat: 'Site and drawings', pri: 3, pid: p.id, owner: lead, what: `No site photos yet for ${L[0].no} ${L[0].title}`, why: `Issued for construction ${age} days ago. None of its ${L.length} checkpoints have a photo.`, who: HA.pname(lead), action: 'Ask the site for the photos', urgency: age + ' days', btns: [['pmgo', 'Open the checkpoints', 'checks']] });
+      if (rec.length) { const old = rec.reduce((m, c) => Math.max(m, -HA.days(txt(c.sentAt).slice(0, 10))), 0);
+        add({ key: `chkr:${p.id}:${L[0].no}:${rec.length}`, cat: 'Site and drawings', pri: old >= 2 ? 2 : 3, pid: p.id, owner: lead, what: `${rec.length} site photo${rec.length > 1 ? 's' : ''} to review for ${L[0].no}`, why: rec.map(c => `Check ${c.k}: ${c.t}`).slice(0, 3).join('; '), who: HA.pname(lead), action: 'Approve or send back', urgency: old ? old + ' days' : 'Today', btns: [['pmgo', 'Open the checkpoints', 'checks']] }); }
+    });
+    return X;
+  };
+})();
