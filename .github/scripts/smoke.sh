@@ -22,8 +22,8 @@ has 3-back "Sign in" "back returns to sign-in"
 # a sign-in with an address that cannot exist (example.invalid): proves the app reaches Supabase; nothing is created
 tap 3-back "Email" && adb shell input text "smoke.test@example.invalid"
 tap 3-back "Password" && adb shell input text "not-a-real-password-1"
-adb shell input keyevent KEYCODE_BACK; sleep 1; shot 4-filled
-tap 4-filled "Sign in"
+sleep 1; shot 4-filled
+adb shell input keyevent KEYCODE_ENTER   # the password box submits the sign-in
 for i in $(seq 1 10); do sleep 1; shot 5-refused; grep -qi "Invalid login\|No connection\|went wrong" $OUT/5-refused.xml && break; done
 grep -qi "Invalid login" $OUT/5-refused.xml && echo "PASS  a wrong sign-in reaches the studio's server and is refused (\"Invalid login credentials\")" || { echo "FAIL  a wrong sign-in reaches the studio's server and is refused (text: $(grep -o 'text="[^"]\+"' $OUT/5-refused.xml | head -8 | tr "\n" " "))"; fail=1; }
 adb logcat -d > $OUT/logcat.txt
