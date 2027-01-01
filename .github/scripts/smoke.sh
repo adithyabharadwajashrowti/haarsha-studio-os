@@ -4,7 +4,9 @@
 # or data is created. Screenshots, the screen text and the phone log are kept as build artifacts.
 set -u
 APK=$1; OUT=smoke; mkdir -p $OUT; PKG=com.haarsha.haarsha_chat; fail=0
-shot() { adb exec-out screencap -p > $OUT/$1.png; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml $OUT/$1.xml >/dev/null 2>&1; }
+shot() { adb exec-out screencap -p > $OUT/$1.png; rm -f $OUT/$1.xml; adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml > $OUT/$1.dump.txt 2>&1; adb pull /sdcard/ui.xml $OUT/$1.xml >/dev/null 2>&1 || touch $OUT/$1.xml
+  # when the screen text can't be read (the phone is busy), read the screenshot instead
+  [ -s $OUT/$1.xml ] || { tesseract $OUT/$1.png - 2>/dev/null | tr -s '\n' ' ' | sed 's/"/ /g; s/^/<ocr text="/; s/$/"\/>/' > $OUT/$1.xml; }; }
 has() { grep -qi "$2" $OUT/$1.xml && echo "PASS  $3" || { echo "FAIL  $3 (on screen: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -s " "); text: $(grep -o 'text="[^"]\+"' $OUT/$1.xml | head -5 | tr "\n" " "))"; fail=1; }; }
 tap() { read -r X Y < <(python3 .github/scripts/tap.py $OUT/$1.xml "$2") && adb shell input tap $X $Y; }
 adb install -r "$APK" || { echo "FAIL  the app installs"; exit 1; }
@@ -25,6 +27,7 @@ tap 3-back "Password" && adb shell input text "not-a-real-password-1"
 sleep 1; shot 4-filled
 adb shell input keyevent KEYCODE_ENTER   # the password box submits the sign-in
 for i in $(seq 1 10); do sleep 1; shot 5-refused; grep -qi "Invalid login\|No connection\|went wrong" $OUT/5-refused.xml && break; done
+echo "screen after sign-in: $(cat $OUT/5-refused.dump.txt | tail -1) | $(grep -o 'text="[^"]\+"' $OUT/5-refused.xml | head -12 | tr "\n" " ")"
 grep -qi "Invalid login" $OUT/5-refused.xml && echo "PASS  a wrong sign-in reaches the studio's server and is refused (\"Invalid login credentials\")" || { echo "FAIL  a wrong sign-in reaches the studio's server and is refused (text: $(grep -o 'text="[^"]\+"' $OUT/5-refused.xml | head -8 | tr "\n" " "))"; fail=1; }
 adb logcat -d > $OUT/logcat.txt
 if grep -q "FATAL EXCEPTION" $OUT/logcat.txt; then echo "FAIL  no crash in the phone log"; fail=1; else echo "PASS  no crash in the phone log"; fi
