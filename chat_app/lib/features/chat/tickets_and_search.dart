@@ -92,15 +92,24 @@ class SearchScreen extends ConsumerStatefulWidget {
 class _SearchState extends ConsumerState<SearchScreen> {
   List<({String body, String sender, DateTime? at})> _results = const [];
   bool _busy = false, _searchedServer = false;
+  String _searched = ''; // the words the results on screen are for ('' = nothing searched yet)
+  int _runNo = 0; // only the latest search may fill the screen, so a slow earlier one cannot overwrite it
 
   Future<void> _run(String q) async {
     q = q.trim();
-    if (q.length < 2) return setState(() => _results = const []);
+    final no = ++_runNo;
+    if (q.length < 2) {
+      return setState(() {
+        _results = const [];
+        _searched = '';
+        _busy = false;
+      });
+    }
     final people = ref.read(profilesProvider).valueOrNull ?? const {};
     setState(() => _busy = true);
     final local = await ref.read(dbProvider).searchLocal(widget.conversationId, q);
     var out = [for (final m in local) (body: m.body ?? '', sender: people[m.senderId]?.displayName ?? '', at: m.createdAt as DateTime?)];
-    _searchedServer = false;
+    var server = false;
     if (local.length < 20) {
       // older messages may not be on this phone yet
       try {
@@ -111,22 +120,31 @@ class _SearchState extends ConsumerState<SearchScreen> {
           for (final r in remote)
             if (!seen.contains(r['id'])) (body: r['body'] as String? ?? '', sender: people[r['sender_id']]?.displayName ?? '', at: ts(r['created_at'])),
         ];
-        _searchedServer = true;
+        server = true;
       } catch (_) {}
     }
-    if (mounted) setState(() {
-      _results = out;
-      _busy = false;
-    });
+    if (mounted && no == _runNo) {
+      setState(() {
+        _results = out;
+        _searched = q;
+        _searchedServer = server;
+        _busy = false;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: TextField(autofocus: true, decoration: const InputDecoration(hintText: 'Search messages', border: InputBorder.none), onSubmitted: _run, onChanged: (v) => v.length >= 3 ? _run(v) : null)),
+        appBar: AppBar(title: TextField(autofocus: true, decoration: const InputDecoration(hintText: 'Search messages', border: InputBorder.none), onSubmitted: _run, onChanged: (v) => v.trim().length >= 3 || v.trim().isEmpty ? _run(v) : null)),
         body: _busy
             ? const Center(child: CircularProgressIndicator())
-            : _results.isEmpty
+            : _results.isEmpty && _searched.isEmpty
                 ? const EmptyState(icon: Icons.search, title: 'Search this chat', body: 'Type at least two letters.')
+                : _results.isEmpty
+                    ? EmptyState(
+                        icon: Icons.search_off,
+                        title: 'No messages match “$_searched”',
+                        body: _searchedServer ? 'Try other words.' : 'Only messages on this phone were searched; older ones need a connection.')
                 : ListView(children: [
                     for (final r in _results) ListTile(title: Text(r.body, maxLines: 3, overflow: TextOverflow.ellipsis), subtitle: Text('${r.sender} · ${shortTime(r.at)}')),
                     if (!_searchedServer) const Padding(padding: EdgeInsets.all(16), child: Text('Showing messages on this phone.', textAlign: TextAlign.center)),
