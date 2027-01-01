@@ -2,7 +2,12 @@
 
 The project chat for Haarsha Architects: the studio, clients, contractors, consultants and vendors.
 Text, photos, documents and drawings, voice notes, replies, reactions, read ticks, @mention tasks and
-"OK to proceed?" approvals. No calls. It uses the same Supabase project as Studio OS (tables named `chat_*`).
+"OK to proceed?" approvals; voice and video calls (1:1 and group), forwarding, starred messages, profile and group
+photos. It uses the same Supabase project as Studio OS (tables named `chat_*`).
+
+**Getting the app:** GitHub builds it (Actions > "Chat app (Android)"). Every push builds it and opens it on a virtual
+Android phone; a new download is published only when the workflow is run by hand (Run workflow), under Releases:
+`Haarsha-chat.apk` for almost every phone, `Haarsha-chat-older-phones.apk` for phones from before about 2017.
 
 Read `ARCHITECTURE.md` for how it fits together.
 
@@ -10,9 +15,9 @@ Read `ARCHITECTURE.md` for how it fits together.
 
 | | Status |
 |---|---|
-| Database rules (`0011_chat_app.sql`, `0012_dashboard_chat_link.sql`) | 0011 is live (31 Dec). 62 + 26 checks pass on a local copy (`tests/security/db_chat.sh`, `db_chat_link.sh`). 0012 is not live yet. |
-| Edge Functions (`../supabase/functions/chat-*`, next to the Studio OS ones) | Deployed 31 Dec; they answer and refuse as designed. Push stays off until Firebase is set up. |
-| Flutter app (`lib/`) | **Written but never compiled.** No Flutter SDK could be installed where it was written. Expect a few compile errors to fix on the first `flutter analyze`. Not run on a phone. |
+| Database rules (`0011`, `0012`, `0014`, `0015`) | All live (31 Dec to 1 Jan). 62 + 26 + 23 checks pass on a local copy (`tests/security/db_chat.sh`, `db_chat_link.sh`, `db_calls.sh`). |
+| Edge Functions (`../supabase/functions/chat-*`) | Deployed; they answer and refuse as designed (49 checks in `tests/security/edge/edge_functions.py`). Notifications wait for `FCM_SERVICE_ACCOUNT`, calls for the LiveKit secrets. |
+| Flutter app (`lib/`) | Compiles (`flutter analyze` on every GitHub build). On a virtual Android phone: installs, opens, invite screen and back work, a wrong sign-in reaches the server and is refused, no crash. **Not yet run on a real phone; no real call placed yet.** |
 
 ## 1. Make the app folders and add packages
 
@@ -65,6 +70,19 @@ In Xcode, add **Push Notifications** and **Background Modes → Remote notificat
 4. Firebase > Project settings > Service accounts > Generate new private key. Keep the JSON file safe; it goes into a Supabase secret below and nowhere else.
 
 Without Firebase the app still works; it just shows no notifications.
+
+Done for the studio on 1 Jan 2027: Firebase project `haarsha-studio`, Android app registered, its public identifiers in the
+GitHub build. Step 4 (the private key into Supabase as `FCM_SERVICE_ACCOUNT`) is still to do.
+
+## 3b. Calls (LiveKit)
+
+1. Make a LiveKit Cloud account in the studio's name (livekit.io, free Build plan: a fixed monthly allowance of minutes that
+   stops rather than charging) and create a project.
+2. Project > Settings > API keys: create a key.
+3. Supabase > Edge Functions > Secrets: `LIVEKIT_URL` (the `wss://...livekit.cloud` address), `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`.
+
+No rebuild needed. Until then the call button says "Calls are not set up yet". The database decides who is on a call;
+`chat-call-token` gives a LiveKit ticket (2 hours, that call's room only) to people who have answered.
 
 ## 4. Supabase
 
