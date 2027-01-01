@@ -88,7 +88,7 @@ class MessageBubble extends ConsumerWidget {
         ..._body(context, ref),
       const SizedBox(height: 2),
       Row(mainAxisSize: MainAxisSize.min, children: [
-        if (d.starred && !deleted) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.star, size: 12, color: cs.outline)),
+        if (d.starred && !deleted) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.star, size: 12, color: cs.outline, semanticLabel: 'Starred')),
         if (m.editedAt != null && !deleted) Text('edited  ', style: TextStyle(fontSize: 11, color: cs.outline)),
         Text(DateFormat.jm().format(m.createdAt), style: TextStyle(fontSize: 11, color: cs.outline)),
         if (d.mine && d.receipt != null) ...[const SizedBox(width: 4), _tick(d.receipt!, cs)],
@@ -151,11 +151,11 @@ class MessageBubble extends ConsumerWidget {
   }
 
   Widget _tick(Receipt r, ColorScheme cs) => switch (r) {
-        Receipt.pending => Icon(Icons.schedule, size: 14, color: cs.outline),
-        Receipt.failed => Icon(Icons.error_outline, size: 14, color: cs.error),
-        Receipt.sent => Icon(Icons.done, size: 14, color: cs.outline),
-        Receipt.delivered => Icon(Icons.done_all, size: 14, color: cs.outline),
-        Receipt.read => const Icon(Icons.done_all, size: 14, color: Colors.lightBlue),
+        Receipt.pending => Icon(Icons.schedule, size: 14, color: cs.outline, semanticLabel: 'Sending'),
+        Receipt.failed => Icon(Icons.error_outline, size: 14, color: cs.error, semanticLabel: 'Not sent'),
+        Receipt.sent => Icon(Icons.done, size: 14, color: cs.outline, semanticLabel: 'Sent'),
+        Receipt.delivered => Icon(Icons.done_all, size: 14, color: cs.outline, semanticLabel: 'Delivered'),
+        Receipt.read => const Icon(Icons.done_all, size: 14, color: Colors.lightBlue, semanticLabel: 'Read'),
       };
 }
 
@@ -280,6 +280,7 @@ class _VoiceState extends ConsumerState<_Voice> {
           final total = Duration(milliseconds: widget.att.durationMs ?? 0);
           return Row(mainAxisSize: MainAxisSize.min, children: [
             IconButton(
+              tooltip: playing ? 'Pause voice note' : 'Play voice note',
               icon: Icon(playing ? Icons.pause : Icons.play_arrow),
               onPressed: () async {
                 try {

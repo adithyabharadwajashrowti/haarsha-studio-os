@@ -323,6 +323,6 @@ class _CallState extends ConsumerState<CallScreen> {
           ),
         ),
         const SizedBox(height: 6),
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        ExcludeSemantics(child: Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12))), // the button already says it
       ]);
 }

@@ -244,7 +244,7 @@ class _ComposerState extends ConsumerState<Composer> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              IconButton(icon: const Icon(Icons.close), onPressed: () {
+              IconButton(tooltip: widget.editing != null ? 'Cancel editing' : 'Cancel reply', icon: const Icon(Icons.close), onPressed: () {
                 if (widget.editing != null) _text.clear();
                 widget.onClearReply();
               }),
@@ -277,10 +277,14 @@ class _ComposerState extends ConsumerState<Composer> {
             if (hasText || widget.editing != null)
               IconButton(tooltip: widget.editing != null ? 'Save' : 'Send', icon: Icon(widget.editing != null ? Icons.check : Icons.send), onPressed: _send)
             else
-              GestureDetector(
-                onLongPressStart: (_) => _startRecording(),
-                onLongPressEnd: (e) => _stopRecording(cancel: e.localPosition.dx < -60),
-                child: Padding(padding: const EdgeInsets.all(12), child: Icon(_recording ? Icons.mic : Icons.mic_none, color: _recording ? cs.error : null)),
+              Semantics(
+                button: true,
+                label: _recording ? 'Recording a voice note' : 'Voice note, press and hold to record',
+                child: GestureDetector(
+                  onLongPressStart: (_) => _startRecording(),
+                  onLongPressEnd: (e) => _stopRecording(cancel: e.localPosition.dx < -60),
+                  child: Padding(padding: const EdgeInsets.all(12), child: Icon(_recording ? Icons.mic : Icons.mic_none, color: _recording ? cs.error : null)),
+                ),
               ),
           ]),
         ),

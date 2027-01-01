@@ -2,6 +2,11 @@
 
 Builds come from GitHub (Actions > "Chat app (Android)"); the number is the build's run number, shown on the release.
 
+## Next build
+- Screen readers (TalkBack): read ticks say Sending, Sent, Delivered, Read or Not sent; starred messages say Starred;
+  the voice-note play, cancel-reply and cancel-edit buttons and the hold-to-record microphone have names;
+  call buttons are read once, not twice.
+
 ## Build 15 (1 Jan 2027)
 - Voice and video calls, 1:1 and group: ringing with the phone's ringtone, Accept / Decline, mute, speaker, camera on/off,
   front/back camera; a call line in the chat ("Voice call · 4:05", "Missed video call") with Join while it is going.
