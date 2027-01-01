@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../shared/supabase/client.dart';
+import '../../shared/sync/sync_engine.dart';
 import '../../shared/widgets/common.dart';
+import '../media/photo_upload.dart';
 import 'auth_repository.dart';
 
 class SignInScreen extends ConsumerStatefulWidget {
@@ -137,6 +139,29 @@ class _SettingsState extends ConsumerState<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
+        Center(
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () async {
+              try {
+                final sb = ref.read(sbProvider);
+                final path = await pickAndUploadPhoto(sb, label: 'me');
+                if (path == null) return;
+                await sb.from('chat_profiles').update({'avatar_path': path}).eq('id', sb.auth.currentUser!.id);
+                ref.invalidate(myProfileProvider);
+                await ref.read(syncProvider).syncProfiles([sb.auth.currentUser!.id]).catchError((_) {});
+                if (context.mounted) showSnack(context, 'Photo updated');
+              } catch (e) {
+                if (context.mounted) showSnack(context, friendlyError(e));
+              }
+            },
+            child: Stack(children: [
+              Avatar(id: ref.read(sbProvider).auth.currentUser?.id ?? '', name: p?['display_name'] as String? ?? '', size: 96, path: p?['avatar_path'] as String?),
+              const Positioned(right: 0, bottom: 0, child: CircleAvatar(radius: 16, child: Icon(Icons.photo_camera_outlined, size: 18))),
+            ]),
+          ),
+        ),
+        const Center(child: Padding(padding: EdgeInsets.only(top: 6, bottom: 8), child: Text('Tap to change your photo', style: TextStyle(fontSize: 12)))),
         TextField(controller: _name, maxLength: 60, decoration: const InputDecoration(labelText: 'Name')),
         TextField(controller: _about, maxLength: 140, decoration: const InputDecoration(labelText: 'About (company, role)')),
         SwitchListTile(

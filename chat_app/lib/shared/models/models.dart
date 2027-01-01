@@ -46,6 +46,9 @@ String previewOf(String kind, String? body, Map<String, dynamic> meta, {bool del
       return 'Drawing ${meta['no'] ?? ''} ${meta['rev'] ?? ''}'.trim();
     case 'approval':
       return 'Approval: ${body ?? ''}';
+    case 'call':
+      final what = meta['video'] == true ? 'Video call' : 'Voice call';
+      return switch (meta['status']) { 'missed' => 'Missed ${what.toLowerCase()}', 'declined' => 'Declined ${what.toLowerCase()}', 'ringing' || 'live' => '$what · ongoing', _ => what };
     case 'checkpoint':
       return 'Site photo${(meta['check'] ?? '') != '' ? ': ${meta['check']}' : ''}';
     default:

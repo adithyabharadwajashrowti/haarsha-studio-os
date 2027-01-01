@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,15 +11,29 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../shared/db/database.dart';
 import '../../shared/models/models.dart';
 import '../../shared/supabase/client.dart';
+import '../calls/call_service.dart';
 import '../media/file_links.dart';
 import '../media/voice.dart';
 import 'message_repository.dart';
 
 /// What one bubble needs, gathered by the chat screen so each bubble does no lookups of its own.
 class BubbleData {
-  BubbleData({required this.msg, required this.mine, required this.senderName, this.att, this.reply, this.replyName, this.reactions = const {}, this.receipt, this.showName = false});
+  BubbleData(
+      {required this.msg,
+      required this.mine,
+      required this.senderName,
+      this.att,
+      this.reply,
+      this.replyName,
+      this.reactions = const {},
+      this.receipt,
+      this.showName = false,
+      this.starred = false,
+      this.chatTitle = '',
+      this.direct = false});
   final MsgRow msg;
-  final bool mine, showName;
+  final bool mine, showName, starred, direct;
+  final String chatTitle;
   final String senderName;
   final AttRow? att;
   final MsgRow? reply;
@@ -40,10 +55,20 @@ class MessageBubble extends ConsumerWidget {
     if (m.kind == 'system') {
       return Center(child: Padding(padding: const EdgeInsets.all(8), child: Text(m.body ?? '', style: Theme.of(context).textTheme.bodySmall)));
     }
+    if (m.kind == 'call') return _CallLine(d: d);
     final bg = d.mine ? cs.primaryContainer : cs.surfaceContainerHighest;
     final deleted = m.deletedAt != null;
     final content = <Widget>[
       if (d.showName && !d.mine) Text(d.senderName, style: TextStyle(fontWeight: FontWeight.w600, color: cs.primary, fontSize: 13)),
+      if (!deleted && decodeMeta(m.meta)['forwarded'] == true)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.shortcut, size: 14, color: cs.outline),
+            const SizedBox(width: 3),
+            Text('Forwarded', style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: cs.outline)),
+          ]),
+        ),
       if (d.reply != null)
         GestureDetector(
           onTap: () => onReplyTap(d.reply!.id),
@@ -63,6 +88,7 @@ class MessageBubble extends ConsumerWidget {
         ..._body(context, ref),
       const SizedBox(height: 2),
       Row(mainAxisSize: MainAxisSize.min, children: [
+        if (d.starred && !deleted) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.star, size: 12, color: cs.outline)),
         if (m.editedAt != null && !deleted) Text('edited  ', style: TextStyle(fontSize: 11, color: cs.outline)),
         Text(DateFormat.jm().format(m.createdAt), style: TextStyle(fontSize: 11, color: cs.outline)),
         if (d.mine && d.receipt != null) ...[const SizedBox(width: 4), _tick(d.receipt!, cs)],
@@ -333,5 +359,52 @@ class _Approval extends ConsumerWidget {
     } catch (e) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
     }
+  }
+}
+
+
+/// A call's line in the chat: "Voice call · 4:05", "Missed video call", or a Join button while it is going.
+class _CallLine extends StatelessWidget {
+  const _CallLine({required this.d});
+  final BubbleData d;
+  @override
+  Widget build(BuildContext context) {
+    final m = d.msg, meta = decodeMeta(m.meta), cs = Theme.of(context).colorScheme;
+    final video = meta['video'] == true, status = '${meta['status'] ?? 'ended'}';
+    final secs = meta['seconds'] is int ? meta['seconds'] as int : null;
+    final going = status == 'ringing' || status == 'live';
+    final what = video ? 'Video call' : 'Voice call';
+    final text = switch (status) {
+      'missed' => d.mine ? 'No answer · $what' : 'Missed ${what.toLowerCase()}',
+      'declined' => d.mine ? 'Declined · $what' : 'You declined · $what',
+      'ringing' || 'live' => '$what · ongoing',
+      _ => secs == null ? what : '$what · ${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}',
+    };
+    final missed = status == 'missed' && !d.mine;
+    final callId = meta['call_id'] as String?;
+    return Align(
+      alignment: d.mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+        decoration: BoxDecoration(color: d.mine ? cs.primaryContainer : cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(video ? Icons.videocam_outlined : (d.mine ? Icons.call_made : (missed ? Icons.call_missed : Icons.call_received)), size: 18, color: missed ? cs.error : cs.primary),
+          const SizedBox(width: 8),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            if (d.showName && !d.mine) Text(d.senderName, style: TextStyle(fontWeight: FontWeight.w600, color: cs.primary, fontSize: 13)),
+            Text(text, style: TextStyle(color: missed ? cs.error : null)),
+            Text(DateFormat.jm().format(m.createdAt), style: TextStyle(fontSize: 11, color: cs.outline)),
+          ]),
+          if (going && callId != null) ...[
+            const SizedBox(width: 12),
+            FilledButton.tonal(
+              onPressed: () => context.push(callRoute(callId: callId, conv: m.conversationId, video: video, title: d.chatTitle, join: true, direct: d.direct)),
+              child: const Text('Join'),
+            ),
+          ],
+        ]),
+      ),
+    );
   }
 }

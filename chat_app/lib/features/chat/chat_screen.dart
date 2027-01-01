@@ -12,10 +12,12 @@ import '../../shared/supabase/rpc.dart';
 import '../../shared/sync/outbox.dart';
 import '../../shared/sync/sync_engine.dart';
 import '../../shared/widgets/common.dart';
+import '../calls/call_service.dart';
 import '../conversations/conversations_providers.dart';
 import '../notifications/push.dart';
 import 'bubbles.dart';
 import 'composer.dart';
+import 'forward_and_star.dart';
 import 'live_channel.dart';
 import 'message_repository.dart';
 
@@ -122,6 +124,7 @@ class _ChatState extends ConsumerState<ChatScreen> with WidgetsBindingObserver {
     final reacts = ref.watch(_reactsProvider(_conv)).valueOrNull ?? const [];
     final atts = ref.watch(_attsProvider(_conv)).valueOrNull ?? const {};
     final me = ref.watch(meProvider) ?? '';
+    final stars = ref.watch(starsProvider);
     final isGroup = conv != null && conv.kind != 'direct';
     final name = conv == null ? '' : conversationName(conv, members, people, me);
     final nameOf = {for (final p in people.values) p.id: p.deleted ? 'Deleted user' : p.displayName};
@@ -167,8 +170,11 @@ class _ChatState extends ConsumerState<ChatScreen> with WidgetsBindingObserver {
           replyName: reply == null ? null : (reply.senderId == me ? 'You' : nameOf[reply.senderId]),
           reactions: reactsBy[m.id] ?? const {},
           receipt: !mine ? null : (m.seq <= minRead ? Receipt.read : m.seq <= minDelivered ? Receipt.delivered : Receipt.sent),
+          starred: stars.contains(m.id),
+          chatTitle: name,
+          direct: !isGroup,
         ),
-        onLongPress: () => _actions(m, mine, conv?.myRole == 'admin'),
+        onLongPress: () => _actions(m, mine, conv?.myRole == 'admin', m.attachmentId == null ? null : atts[m.attachmentId]),
         onReplyTap: (id) => showSnack(context, byId.containsKey(id) ? 'Scroll up to see the original' : 'The original is further back'),
       ));
       if (older == null || dayLabel(older.createdAt) != dayLabel(m.createdAt)) {
@@ -189,7 +195,7 @@ class _ChatState extends ConsumerState<ChatScreen> with WidgetsBindingObserver {
         title: InkWell(
           onTap: () => context.push('/c/$_conv/info'),
           child: Row(children: [
-            Avatar(id: _conv, name: name, size: 36, group: isGroup),
+            Avatar(id: _conv, name: name, size: 36, group: isGroup, path: conv == null ? null : conversationPhoto(conv, members, people, me)),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -200,10 +206,27 @@ class _ChatState extends ConsumerState<ChatScreen> with WidgetsBindingObserver {
           ]),
         ),
         actions: [
-          if (conv?.kind == 'project') IconButton(tooltip: 'Drawings', icon: const Icon(Icons.architecture), onPressed: () => context.push('/c/$_conv/drawings')),
-          if (conv?.kind == 'project') IconButton(tooltip: 'Site checkpoints', icon: const Icon(Icons.fact_check_outlined), onPressed: () => context.push('/c/$_conv/checks')),
-          if (isGroup) IconButton(tooltip: 'Tasks', icon: const Icon(Icons.assignment_outlined), onPressed: () => context.push('/c/$_conv/tickets')),
-          IconButton(tooltip: 'Search', icon: const Icon(Icons.search), onPressed: () => context.push('/c/$_conv/search')),
+          if (!(conv?.hasLeft ?? true)) ...[
+            IconButton(
+                tooltip: 'Video call',
+                icon: const Icon(Icons.videocam_outlined),
+                onPressed: () => context.push(callRoute(conv: _conv, video: true, title: name, direct: !isGroup))),
+            IconButton(
+                tooltip: 'Voice call',
+                icon: const Icon(Icons.call_outlined),
+                onPressed: () => context.push(callRoute(conv: _conv, video: false, title: name, direct: !isGroup))),
+          ],
+          PopupMenuButton<String>(
+            tooltip: 'More',
+            onSelected: (v) => context.push(v),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: '/c/$_conv/search', child: const Text('Search')),
+              if (conv?.kind == 'project') PopupMenuItem(value: '/c/$_conv/drawings', child: const Text('Drawings')),
+              if (conv?.kind == 'project') PopupMenuItem(value: '/c/$_conv/checks', child: const Text('Site checkpoints')),
+              if (isGroup) PopupMenuItem(value: '/c/$_conv/tickets', child: const Text('Tasks from @mentions')),
+              PopupMenuItem(value: '/c/$_conv/info', child: Text(isGroup ? 'Group info' : 'Contact info')),
+            ],
+          ),
         ],
       ),
       body: Column(children: [
@@ -242,7 +265,9 @@ class _ChatState extends ConsumerState<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _actions(MsgRow m, bool mine, bool admin) async {
+  Future<void> _actions(MsgRow m, bool mine, bool admin, AttRow? att) async {
+    if (m.kind == 'call') return;
+    final starred = ref.read(starsProvider).contains(m.id);
     final repo = ref.read(messageRepoProvider);
     final me = ref.read(meProvider) ?? '';
     final action = await showModalBottomSheet<String>(
@@ -257,6 +282,8 @@ class _ChatState extends ConsumerState<ChatScreen> with WidgetsBindingObserver {
             ]),
           ),
           ListTile(leading: const Icon(Icons.reply), title: const Text('Reply'), onTap: () => Navigator.pop(s, 'reply')),
+          if (canForward(m)) ListTile(leading: const Icon(Icons.shortcut), title: const Text('Forward'), onTap: () => Navigator.pop(s, 'forward')),
+          ListTile(leading: Icon(starred ? Icons.star : Icons.star_border), title: Text(starred ? 'Unstar' : 'Star'), onTap: () => Navigator.pop(s, 'star')),
           if ((m.body ?? '').isNotEmpty) ListTile(leading: const Icon(Icons.copy), title: const Text('Copy'), onTap: () => Navigator.pop(s, 'copy')),
           if (MessageRepository.canEdit(m, me)) ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Edit'), onTap: () => Navigator.pop(s, 'edit')),
           if (mine || admin) ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Delete for everyone'), onTap: () => Navigator.pop(s, 'delall')),
@@ -271,6 +298,10 @@ class _ChatState extends ConsumerState<ChatScreen> with WidgetsBindingObserver {
         await repo.toggleReaction(m, me, action.substring(6));
       } else if (action == 'reply') {
         setState(() => _replyTo = m);
+      } else if (action == 'forward') {
+        await forwardMessage(context, ref, m, att);
+      } else if (action == 'star') {
+        await ref.read(starsProvider.notifier).toggle(m.id);
       } else if (action == 'copy') {
         await Clipboard.setData(ClipboardData(text: m.body ?? ''));
       } else if (action == 'edit') {

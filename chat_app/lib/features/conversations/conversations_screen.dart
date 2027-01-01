@@ -59,7 +59,10 @@ class _ConversationsState extends ConsumerState<ConversationsScreen> with Widget
     return Scaffold(
       appBar: AppBar(
         title: const Text('Chats'),
-        actions: [IconButton(tooltip: 'Settings', icon: const Icon(Icons.settings_outlined), onPressed: () => context.push('/settings'))],
+        actions: [
+          IconButton(tooltip: 'Starred messages', icon: const Icon(Icons.star_border), onPressed: () => context.push('/starred')),
+          IconButton(tooltip: 'Settings', icon: const Icon(Icons.settings_outlined), onPressed: () => context.push('/settings')),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(56),
           child: Padding(
@@ -96,7 +99,7 @@ class _ConversationsState extends ConsumerState<ConversationsScreen> with Widget
                   final name = conversationName(c, members[c.id] ?? const [], people, me);
                   final muted = c.mutedUntil != null && c.mutedUntil!.isAfter(DateTime.now());
                   return ListTile(
-                    leading: Avatar(id: c.id, name: name, group: c.kind != 'direct'),
+                    leading: Avatar(id: c.id, name: name, group: c.kind != 'direct', path: conversationPhoto(c, members[c.id] ?? const [], people, me)),
                     title: Row(children: [
                       if (c.kind == 'project') const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.architecture, size: 16)),
                       Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)),
@@ -197,7 +200,7 @@ class _NewChatState extends ConsumerState<NewChatScreen> {
                   for (final p in people)
                     CheckboxListTile(
                       value: _picked.contains(p.id),
-                      secondary: Avatar(id: p.id, name: p.displayName),
+                      secondary: Avatar(id: p.id, name: p.displayName, path: p.avatarPath),
                       title: Text(p.displayName),
                       subtitle: Text([p.company, p.kind == 'studio' ? 'Studio' : p.kind].where((x) => x.isNotEmpty).join(', ')),
                       onChanged: (v) => setState(() {

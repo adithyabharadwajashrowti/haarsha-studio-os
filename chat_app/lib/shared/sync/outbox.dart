@@ -24,7 +24,7 @@ class Outbox {
   bool _running = false;
   Timer? _retry;
 
-  Future<String> queueText(String conv, String body, {String? replyTo, List<String> mentions = const []}) =>
+  Future<String> queueText(String conv, String body, {String? replyTo, List<String> mentions = const [], Map<String, dynamic> meta = const {}}) =>
       _queue(OutboxCompanion.insert(
         clientId: _uuid.v4(),
         conversationId: conv,
@@ -32,6 +32,7 @@ class Outbox {
         body: Value(body),
         replyTo: Value(replyTo),
         mentions: Value(jsonEncode(mentions)),
+        meta: Value(jsonEncode(meta)),
         createdAt: DateTime.now(),
       ));
 

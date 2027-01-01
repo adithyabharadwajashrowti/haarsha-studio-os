@@ -9,6 +9,7 @@ import '../../shared/sync/sync_engine.dart';
 import '../../shared/widgets/common.dart';
 import '../auth/auth_repository.dart';
 import '../chat/message_repository.dart';
+import '../media/photo_upload.dart';
 import 'conversations_providers.dart';
 
 /// Members, admins, mute, leave; for 1:1 chats, block and report.
@@ -43,7 +44,16 @@ class GroupInfoScreen extends ConsumerWidget {
       appBar: AppBar(title: Text(c.kind == 'direct' ? 'Contact' : 'Chat info')),
       body: ListView(children: [
         const SizedBox(height: 16),
-        Center(child: Avatar(id: c.id, name: name, size: 72, group: c.kind != 'direct')),
+        Center(child: Avatar(id: c.id, name: name, size: 72, group: c.kind != 'direct', path: conversationPhoto(c, members, people, me))),
+        if (c.kind != 'direct' && admin)
+          TextButton.icon(
+            icon: const Icon(Icons.photo_camera_outlined),
+            label: const Text('Change group photo'),
+            onPressed: () => run(() async {
+              final path = await pickAndUploadPhoto(ref.read(sbProvider), label: 'group-${c.id}');
+              if (path != null) await rpc.updateGroup(c.id, avatarPath: path);
+            }),
+          ),
         const SizedBox(height: 8),
         Center(child: Text(name, style: Theme.of(context).textTheme.titleLarge)),
         if (other != null && people[other.userId] != null)
@@ -74,7 +84,7 @@ class GroupInfoScreen extends ConsumerWidget {
             ListTile(leading: const Icon(Icons.mail_outline), title: const Text('Invite someone new to this chat'), onTap: () => context.push('/invite-someone?c=${c.id}')),
           for (final m in members)
             ListTile(
-              leading: Avatar(id: m.userId, name: people[m.userId]?.displayName ?? '?'),
+              leading: Avatar(id: m.userId, name: people[m.userId]?.displayName ?? '?', path: people[m.userId]?.avatarPath),
               title: Text(m.userId == me ? 'You' : people[m.userId]?.displayName ?? '…'),
               subtitle: Text(kindLabel[people[m.userId]?.kind] ?? ''),
               trailing: m.role == 'admin' ? const Chip(label: Text('Admin')) : null,
