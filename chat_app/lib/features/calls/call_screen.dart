@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:go_router/go_router.dart';
 import 'package:livekit_client/livekit_client.dart';
 
 import '../../shared/supabase/client.dart';
 import '../../shared/widgets/common.dart';
 import 'call_service.dart';
+import 'ringer.dart';
 
 enum _Stage { ringingIn, starting, ringingOut, connecting, live, ended }
 
@@ -48,7 +48,7 @@ class _CallState extends ConsumerState<CallScreen> {
       if (e.$1 == 'ended') _finish(_hadSomeone ? 'Call ended' : (widget.incoming ? 'Missed call' : 'No answer'), tellServer: false);
     });
     if (widget.incoming) {
-      FlutterRingtonePlayer().playRingtone(looping: true, asAlarm: false);
+      Ringer.start(widget.title.isEmpty ? 'Call' : widget.title, video: widget.video);
     } else if (widget.join) {
       _joinAndConnect();
     } else {
@@ -71,7 +71,7 @@ class _CallState extends ConsumerState<CallScreen> {
   }
 
   Future<void> _accept() async {
-    FlutterRingtonePlayer().stop();
+    Ringer.stop();
     setState(() => _stage = _Stage.connecting);
     await _joinAndConnect();
   }
@@ -86,7 +86,7 @@ class _CallState extends ConsumerState<CallScreen> {
   }
 
   Future<void> _decline() async {
-    FlutterRingtonePlayer().stop();
+    Ringer.stop();
     final id = _callId;
     if (id != null) unawaited(_svc.leave(id, decline: true).catchError((_) {}));
     _finish('Declined', tellServer: false);
@@ -138,7 +138,7 @@ class _CallState extends ConsumerState<CallScreen> {
   Future<void> _finish(String note, {bool tellServer = true}) async {
     if (_leaving) return;
     _leaving = true;
-    FlutterRingtonePlayer().stop();
+    Ringer.stop();
     _noAnswer?.cancel();
     _clock?.cancel();
     final id = _callId;
@@ -170,7 +170,7 @@ class _CallState extends ConsumerState<CallScreen> {
     if (!_leaving) {
       // the screen closed some other way (back gesture): hang up properly
       final id = _callId;
-      FlutterRingtonePlayer().stop();
+      Ringer.stop();
       _noAnswer?.cancel();
       _clock?.cancel();
       if (id != null) unawaited(_svc.leave(id, decline: _stage == _Stage.ringingIn).catchError((_) {}));
