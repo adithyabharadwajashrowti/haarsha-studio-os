@@ -15,7 +15,7 @@ Read `ARCHITECTURE.md` for how it fits together.
 
 | | Status |
 |---|---|
-| Database rules (`0011`, `0012`, `0014`, `0015`) | All live (31 Dec to 1 Jan). 62 + 26 + 23 checks pass on a local copy (`tests/security/db_chat.sh`, `db_chat_link.sh`, `db_calls.sh`). |
+| Database rules (`0011`, `0012`, `0014`, `0015`) | All live (31 Dec to 1 Jan). 62 + 26 + 23 + 15 checks pass on a local copy (`tests/security/db_chat.sh`, `db_chat_link.sh`, `db_calls.sh`, `db_push.sh`). Build the copy with `bash tests/local_db/setup.sh`, then run `bash tests/run_all.sh db`. |
 | Edge Functions (`../supabase/functions/chat-*`) | Deployed; they answer and refuse as designed (49 checks in `tests/security/edge/edge_functions.py`). Notifications wait for `FCM_SERVICE_ACCOUNT`, calls for the LiveKit secrets. |
 | Flutter app (`lib/`) | Compiles (`flutter analyze` on every GitHub build). On a virtual Android phone: installs, opens, invite screen and back work, a wrong sign-in reaches the server and is refused, no crash. **Not yet run on a real phone; no real call placed yet.** |
 

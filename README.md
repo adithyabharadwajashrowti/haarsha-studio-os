@@ -182,6 +182,7 @@ Every record (a project, task, invoice, drawing…) is one row in `records`. The
   - Offline saving retries, deletes go through, and data survives a reload.
   - A junior architect can't see finance or PC reports.
 - **Database:** the migration was run twice on PostgreSQL 16. Access rules were checked for the principal, accounts, a junior architect and a stranger, and the audit log records changes.
+  Anyone can rebuild that local copy from `supabase/migrations/` with `bash tests/local_db/setup.sh` (plain PostgreSQL 16 with small stand-ins for Supabase's own parts, and the test people), then run every database suite with `bash tests/run_all.sh db`.
 - **Importer:** a test workbook with mistakes in it was caught row by row. Lakh/crore amounts, Indian date formats and loose stage names were read correctly. The imported data then loaded in the app.
 - **WhatsApp function:** type-checked with Deno, and run locally against simulated WhatsApp webhooks:
   - The verify handshake works, and a bad signature is rejected.

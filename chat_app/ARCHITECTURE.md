@@ -104,7 +104,7 @@ chat_app/
 - Local cache first: lists and history come from Drift, so reopening the app costs no egress.
 - Signed links cached by attachment id until they expire.
 
-## Rules the database enforces (tested in `tests/security/db_chat.sh`, 62 checks; calls, forwarding and stars in `db_calls.sh`, 23)
+## Rules the database enforces (tested in `tests/security/db_chat.sh`, 62 checks; calls, forwarding and stars in `db_calls.sh`, 23; push wake-ups in `db_push.sh`, 15)
 
 - People see only the chats they are in. The principal and admin also see every group and project chat, not 1:1 chats.
 - Outside people get accounts only through a studio invite. They can message studio staff 1:1, not each other.
