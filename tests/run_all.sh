@@ -11,7 +11,7 @@ run_db() {
     echo 'If it was built before and only stopped:  su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /tmp/pgdata -l /tmp/pg.log start"'
     failed=1; return
   fi
-  for t in db_chat db_chat_link db_calls db_meeting db_practice db_breakin db_ctrack db_pass4; do
+  for t in db_chat db_chat_link db_calls db_push db_meeting db_practice db_breakin db_ctrack db_pass4; do
     out=$(bash tests/security/$t.sh 2>&1); p=$(grep -c '^PASS' <<<"$out"); f=$(grep -c '^FAIL' <<<"$out")
     line "$t" "$p passed, $f failed"; [ "$f" = 0 ] || failed=1
   done
