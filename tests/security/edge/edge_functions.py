@@ -52,6 +52,35 @@ try:
     logged=[json.loads(l) for l in open('/tmp/edge/requests.log')]
     ok('analyze: AI not switched on -> 503, no database calls', s==503 and not logged, (s, logged[:3]))
     stop(p)
+    # ---- chat-call-token: LiveKit not set up -> 503; set up -> tickets only for people on an active call in their chat
+    import base64
+    K1='11111111-0000-0000-0000-000000000001'; C1,C2,C3,C4=('22222222-0000-0000-0000-00000000000%d'%i for i in (1,2,3,4))
+    BODIES.clear()
+    p=start('chat-call-token', {})
+    s,b,h=call('POST','/',json.dumps({'call_id':C1}), {**J,'Authorization':'Bearer good'}); ok('call ticket: calls not set up -> 503', s==503 and 'not set up' in b, (s,b))
+    stop(p)
+    SECRET='k'*40
+    p=start('chat-call-token', {'LIVEKIT_URL':'wss://haarsha-test.livekit.cloud','LIVEKIT_API_KEY':'APItest','LIVEKIT_API_SECRET':SECRET})
+    s,b,h=call('POST','/',json.dumps({'call_id':C1}), J); ok('call ticket: no sign-in refused (401)', s==401, (s,b))
+    s,b,h=call('POST','/',json.dumps({'call_id':C1}), {**J,'Authorization':'Bearer forged.jwt.value'}); ok('call ticket: forged sign-in refused (401)', s==401, (s,b))
+    for bad in ['{"call_id":"x"}','{"call_id":{"$ne":1}}','[]','{not json']:
+        s,b,h=call('POST','/',bad, {**J,'Authorization':'Bearer good'}); ok(f'call ticket: malformed request refused (400): {bad[:20]}', s==400, (s,b))
+    s,b,h=call('POST','/',json.dumps({'call_id':C2}), {**J,'Authorization':'Bearer good'}); ok('call ticket: an ended call gets none (410)', s==410, (s,b))
+    s,b,h=call('POST','/',json.dumps({'call_id':C3}), {**J,'Authorization':'Bearer good'}); ok('call ticket: a call in a chat you are not in gets none (403)', s==403, (s,b))
+    s,b,h=call('POST','/',json.dumps({'call_id':C4}), {**J,'Authorization':'Bearer good'}); ok('call ticket: not answered yet gets none (409)', s==409, (s,b))
+    s,b,h=call('POST','/',json.dumps({'call_id':C1}), {**J,'Authorization':'Bearer good'})
+    d=json.loads(b) if s==200 else {}
+    tok=d.get('token','')
+    def part(i): x=tok.split('.')[i]; return json.loads(base64.urlsafe_b64decode(x+'='*(-len(x)%4)))
+    good_sig = tok.count('.')==2 and hmac.compare_digest(base64.urlsafe_b64encode(hmac.new(SECRET.encode(), '.'.join(tok.split('.')[:2]).encode(), hashlib.sha256).digest()).rstrip(b'=').decode(), tok.split('.')[2])
+    ok('call ticket: someone on the call gets a ticket signed with the studio\'s LiveKit secret', s==200 and good_sig and d.get('url')=='wss://haarsha-test.livekit.cloud', (s,b[:200]))
+    cl=part(1) if good_sig else {}
+    ok('…for that call\'s room only, as themselves, for 2 hours', cl.get('iss')=='APItest' and cl.get('sub')=='u1' and cl.get('name')=='Priya Rao' and cl.get('video',{}).get('room')=='call-'+C1 and cl.get('video',{}).get('roomJoin') is True and 7100 < cl.get('exp',0)-cl.get('nbf',0) < 7300, cl)
+    ok('…and cannot change room settings (no admin rights in the ticket)', not any(k in cl.get('video',{}) for k in ('roomAdmin','roomCreate','roomList','roomRecord')), cl)
+    import re
+    bad=[x for x in BODIES if re.search(r'\bat \S+:\d|\.ts:|Error:|stack|postgres|PGRST|svc', x)]   # "at <file>:<line>", not the word "chat"
+    ok(f'call ticket: none of {len(BODIES)} replies leaks stack traces, paths, database errors or keys', not bad and not any(SECRET in x for x in BODIES), bad[:2])
+    stop(p)
     # ---- whatsapp-webhook, secrets NOT set
     p=start('whatsapp-webhook', {})
     s,b,h=call('GET','/?hub.mode=subscribe&hub.verify_token=&hub.challenge=abc'); ok('whatsapp: empty verify token with none configured refused (403)', s==403, (s,b))

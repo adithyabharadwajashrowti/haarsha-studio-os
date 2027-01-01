@@ -53,8 +53,12 @@ jobs:
           KEY=$(grep -o "supabaseAnonKey: *'[^']*'" ../docs/config.js | cut -d"'" -f2)
           # Firebase: public app identifiers (project haarsha-studio); the private sending key lives only in Supabase
           printf '{"SUPABASE_URL":"%s","SUPABASE_ANON_KEY":"%s","FIREBASE_API_KEY":"AIzaSyDbtiRBBNN54yShbpdadbAXxuJ6QT1rDzE","FIREBASE_APP_ID":"1:715837954782:android:35a4cb26241f3c23e7c04f","FIREBASE_SENDER_ID":"715837954782","FIREBASE_PROJECT_ID":"haarsha-studio"}' "$URL" "$KEY" > env.json
-          flutter build apk --release --dart-define-from-file=env.json
-          cp build/app/outputs/flutter-apk/app-release.apk ../Haarsha-chat.apk
+          # one file per phone type keeps the download small (calls bring video libraries for each type)
+          flutter build apk --release --split-per-abi --dart-define-from-file=env.json
+          ls -la build/app/outputs/flutter-apk/
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../Haarsha-chat.apk            # almost every phone since 2017
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ../Haarsha-chat-older-phones.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk ../phone-check.apk                 # for the virtual phone only
       - name: Let the virtual phone use hardware speed
         working-directory: .
         run: |
@@ -70,7 +74,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           working-directory: .
-          script: bash .github/scripts/smoke.sh Haarsha-chat.apk
+          script: bash .github/scripts/smoke.sh phone-check.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: phone-check, path: smoke/, if-no-files-found: ignore }
@@ -78,6 +82,8 @@ jobs:
         with:
           tag_name: chat-app-${{ github.run_number }}
           name: Haarsha chat app (Android) build ${{ github.run_number }}
-          body: Install file for Android phones. Notifications need the FCM_SERVICE_ACCOUNT secret in Supabase.
-          files: Haarsha-chat.apk
+          body: Install Haarsha-chat.apk on Android phones (use Haarsha-chat-older-phones.apk only if that one says it cannot be installed). Notifications need FCM_SERVICE_ACCOUNT in Supabase; calls need the LiveKit secrets.
+          files: |
+            Haarsha-chat.apk
+            Haarsha-chat-older-phones.apk
           make_latest: true
