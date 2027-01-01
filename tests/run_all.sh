@@ -1,14 +1,14 @@
 #!/bin/bash
 # Runs the Studio OS test suites and prints one line per suite. From the repository root: bash tests/run_all.sh [db|browser|edge|all]
-# Needs: the local Postgres copy (sbt7) for the db suites; the demo copy on :8765 and the live-mode copy on :8766
+# Needs: the local Postgres copy (sbt7, built by tests/local_db/setup.sh) for the db suites; the demo copy on :8765 and the live-mode copy on :8766
 # (with the Supabase stand-in) for the browser suites; Deno for the edge suite. Nothing here touches the live project.
 cd "$(dirname "$0")/.." || exit 1
 what=${1:-all}; failed=0
 line() { printf '%-28s %s\n' "$1" "$2"; }
 run_db() {
   if ! su postgres -c "psql -d sbt7 -Atc 'select 1'" >/dev/null 2>&1; then
-    echo "The local database copy is not running. Start it first:"
-    echo '  su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /tmp/pgdata -l /tmp/pg.log start"'
+    echo "The local database copy is not running. Build it (or rebuild it) first:  bash tests/local_db/setup.sh"
+    echo 'If it was built before and only stopped:  su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /tmp/pgdata -l /tmp/pg.log start"'
     failed=1; return
   fi
   for t in db_chat db_chat_link db_calls db_meeting db_practice db_breakin db_ctrack db_pass4; do
