@@ -78,7 +78,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: phone-check, path: smoke/, if-no-files-found: ignore }
+      # a new download only when asked (Actions > Chat app (Android) > Run workflow); pushes just build and check
       - uses: softprops/action-gh-release@v2
+        if: github.event_name == 'workflow_dispatch'
         with:
           tag_name: chat-app-${{ github.run_number }}
           name: Haarsha chat app (Android) build ${{ github.run_number }}
