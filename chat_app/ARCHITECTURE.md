@@ -14,6 +14,7 @@ chat_app/
 │   ├── chat-redeem-invite/             invite code + email + password → account (public sign-ups stay off)
 │   ├── chat-file-link/                 checks membership, records the download, returns a 10-minute signed link
 │   ├── chat-push/                      reads chat_push_queue, sends FCM (APNs through FCM), skips muted and blocked
+│   ├── chat-call-token/                a LiveKit ticket (2 h, that call's room only) for someone who has answered the call
 │   └── chat-delete-account/            store requirement: removes the login, anonymises the profile, keeps the record
 └── lib/
     ├── main.dart                       bootstrap: env, Supabase, Firebase, Drift, ProviderScope
@@ -85,6 +86,16 @@ chat_app/
   "Read by" = members whose `last_read_seq` ≥ the message's `seq`.
 - **Files.** Register in `chat_attachments`, then upload to `chat-media/conv/<conversation>/<attachment>.<ext>`.
   Members cannot read the bucket directly: `chat-file-link` checks membership, records the download and signs a short link.
+- **Calls** (migration 0015). `chat_start_call` checks the caller is in the chat (and not blocked, 1:1), joins a call already
+  going instead of starting a second, writes the `call` line in the chat and rings each member on their private topic
+  `user:<id>` (only that person can listen). `chat_join_call` / `chat_leave_call` track who is on it in `chat_call_joins`;
+  when the last person leaves the call ends as ended, missed or declined, and the chat line gets its status and length.
+  The voice and video go through LiveKit; the app gets a ticket from `chat-call-token`. Closed phones hear about the call
+  through the notification for the call line (needs Firebase).
+- **Forwarded** messages carry `{"forwarded": true}` in meta; the database keeps only that mark (two triggers around
+  `chat_message_before`). Files are fetched once and sent as new files to each chat.
+- **Stars** (`chat_stars`): one row per person and message; each person reads and changes only their own.
+- **Photos**: profile and group photos in the private `chat-avatars` bucket, under the uploader's own folder, 512 px.
 
 ## Staying within Supabase limits
 
@@ -93,7 +104,7 @@ chat_app/
 - Local cache first: lists and history come from Drift, so reopening the app costs no egress.
 - Signed links cached by attachment id until they expire.
 
-## Rules the database enforces (tested in `tests/security/db_chat.sh`, 61 checks)
+## Rules the database enforces (tested in `tests/security/db_chat.sh`, 62 checks; calls, forwarding and stars in `db_calls.sh`, 23)
 
 - People see only the chats they are in. The principal and admin also see every group and project chat, not 1:1 chats.
 - Outside people get accounts only through a studio invite. They can message studio staff 1:1, not each other.
