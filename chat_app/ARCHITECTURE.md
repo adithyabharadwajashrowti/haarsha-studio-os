@@ -1,7 +1,7 @@
 # Haarsha Studio chat app: architecture
 
 Flutter app for iOS and Android: the studio, clients, contractors, consultants and vendors, one chat per project.
-No calls. Same Supabase project as Studio OS (`supabase/migrations/0011_chat_app.sql`), so project chats, drawings
+Voice and video calls go through LiveKit (features/calls); Supabase only decides who is on a call. Same Supabase project as Studio OS (`supabase/migrations/0011_chat_app.sql`), so project chats, drawings
 shared, approvals, @mention tickets and site photos show up in the dashboard.
 
 ## Folders

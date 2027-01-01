@@ -33,6 +33,14 @@ The studio's three files (crosswalk, consultant tracker, deliverables list) are 
 - Database: migration `0013_consultant_tracker.sql` (collection `ctrack`, with its own guard). Tests: `tests/security/consultants_flow.py`, `tests/security/db_ctrack.sh`.
 - To decide with Harsha: the default packages per project type, and who accepts each package.
 
+## Chat app: calls, forwarding, stars, photos (live 1 Jan 2027: database 0015, chat-call-token, chat-push v3; backup backup.snap_20270101c_*)
+
+- **Voice and video calls**, 1:1 and group, through LiveKit (free Build plan: 5,000 connection minutes a month, a hard cap, so no surprise bill). The database decides who may start, join and end a call (migration `0015_chat_calls_forward_stars.sql`) and writes the call line in the chat (missed, declined, length). `chat-call-token` signs a LiveKit ticket only for someone on an active call in a chat they are in.
+- **To switch calls on:** a LiveKit Cloud account in the studio's name → create a project → Settings → API keys. In Supabase → Edge Functions → Secrets add `LIVEKIT_URL` (the `wss://…livekit.cloud` address), `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`. Until then the call button says "Calls are not set up yet".
+- **Forwarding** (text, photos, documents, voice notes; up to 5 chats at a time, marked "Forwarded"), **starred messages** (private to each person), **profile and group photos** (512 px, private bucket).
+- Tests: `tests/security/db_calls.sh` (23), call-ticket checks in `tests/security/edge/edge_functions.py`.
+- The APK is now one file per phone type: `Haarsha-chat.apk` for almost every phone, `Haarsha-chat-older-phones.apk` for phones from before about 2017.
+
 ## Chat app notifications (1 Jan 2027)
 
 - Firebase project **Haarsha Studio** (`haarsha-studio`, free Spark plan), owner adithyabharadwajashrowti@gmail.com for now. To hand over: Project settings > Users and permissions > add the studio's Google account as Owner, then remove Adithya.
