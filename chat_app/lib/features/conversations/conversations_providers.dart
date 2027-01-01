@@ -30,3 +30,13 @@ final allMembersProvider = StreamProvider<Map<String, List<MemberRow>>>((ref) {
 
 final unreadProvider = Provider.family<int, ConvRow>((ref, c) => (c.lastSeq - c.myReadSeq).clamp(0, 999));
 final meProvider = Provider<String?>((ref) => ref.watch(meIdProvider));
+
+
+/// The photo shown for a chat: a group's own photo, or the other person's profile photo in a 1:1 chat.
+String? conversationPhoto(ConvRow c, List<MemberRow> members, Map<String, ProfileRow> people, String? me) {
+  if (c.kind != 'direct') return c.avatarPath;
+  for (final m in members) {
+    if (m.userId != me) return people[m.userId]?.avatarPath;
+  }
+  return null;
+}

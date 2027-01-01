@@ -37,7 +37,7 @@ async function accessToken(sa: Row): Promise<string> {
 const preview = (m: Row, name: string): string => {
   const meta = m.meta && typeof m.meta === "object" ? m.meta : {};
   const t = ({ image: "Photo", voice: "Voice note", file: "Document", checkpoint: "Site photo",
-    drawing: `Drawing ${meta.no ?? ""} ${meta.rev ?? ""}`.trim(), approval: `Asks for approval: ${m.body ?? ""}` } as Record<string, string>)[m.kind] ?? String(m.body ?? "");
+    drawing: `Drawing ${meta.no ?? ""} ${meta.rev ?? ""}`.trim(), approval: `Asks for approval: ${m.body ?? ""}`, call: meta.video ? "Incoming video call" : "Incoming voice call" } as Record<string, string>)[m.kind] ?? String(m.body ?? "");
   return t.length > 140 ? t.slice(0, 139) + "…" : t || name;
 };
 
@@ -74,7 +74,7 @@ Deno.serve(async (req) => {
           for (const t of toks ?? []) {
             const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
               method: "POST", headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" },
-              body: JSON.stringify({ message: { token: t.token, notification: { title, body }, data: { conversation_id: m.conversation_id, message_id: m.id },
+              body: JSON.stringify({ message: { token: t.token, notification: { title, body }, data: { conversation_id: m.conversation_id, message_id: m.id, ...(m.kind === "call" ? { kind: "call", call_id: String(m.meta?.call_id ?? ""), video: m.meta?.video ? "1" : "0" } : {}) },
                 android: { priority: "high", notification: { tag: m.conversation_id } }, apns: { payload: { aps: { sound: "default", "thread-id": m.conversation_id } } } } }) });
             if (r.ok) { sent++; continue; }
             const e = await r.json().catch(() => ({}));

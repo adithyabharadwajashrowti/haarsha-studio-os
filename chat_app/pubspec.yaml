@@ -10,7 +10,7 @@ environment:
 #
 #   flutter pub add supabase_flutter 'flutter_riverpod:^2.6.1' go_router drift drift_flutter firebase_core firebase_messaging \
 #     'flutter_local_notifications:^19.0.0' flutter_image_compress record just_audio image_picker 'file_picker:^10.0.0' path_provider \
-#     cached_network_image flutter_secure_storage url_launcher uuid intl
+#     cached_network_image flutter_secure_storage url_launcher uuid intl livekit_client flutter_ringtone_player
 #   flutter pub add --dev drift_dev build_runner flutter_lints
 #
 # Riverpod is held at 2.x and local notifications at 19.x because the code uses their APIs from those versions.
@@ -37,6 +37,8 @@ dependencies:
   url_launcher:                # open PDFs and drawings in the phone's viewer
   uuid:                        # client ids for messages and files
   intl:                        # dates and times
+  livekit_client:              # voice and video calls (LiveKit)
+  flutter_ringtone_player:     # the phone's ringtone for an incoming call
 
 dev_dependencies:
   flutter_test:

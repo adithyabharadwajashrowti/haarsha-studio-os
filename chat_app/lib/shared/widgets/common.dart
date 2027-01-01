@@ -1,5 +1,7 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void showSnack(BuildContext context, String text) =>
     ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(text)));
@@ -33,22 +35,51 @@ Future<String?> askText(BuildContext context, String title, {String hint = '', S
   );
 }
 
-/// Initials in a coloured circle; the colour comes from the id, so a person keeps theirs everywhere.
+/// A profile or group photo when there is one (from the private chat-avatars bucket, by a link that lasts an hour),
+/// otherwise initials in a coloured circle; the colour comes from the id, so a person keeps theirs everywhere.
 class Avatar extends StatelessWidget {
-  const Avatar({super.key, required this.id, required this.name, this.size = 40, this.group = false});
+  const Avatar({super.key, required this.id, required this.name, this.size = 40, this.group = false, this.path});
   final String id, name;
+  final String? path;
   final double size;
   final bool group;
+
+  static final _links = <String, (String, DateTime)>{};
+  static final _asking = <String, Future<String?>>{};
+  static Future<String?> link(String path) {
+    final hit = _links[path];
+    if (hit != null && hit.$2.isAfter(DateTime.now())) return Future.value(hit.$1);
+    return _asking[path] ??= () async {
+      try {
+        final u = await Supabase.instance.client.storage.from('chat-avatars').createSignedUrl(path, 3600);
+        _links[path] = (u, DateTime.now().add(const Duration(minutes: 50)));
+        return u;
+      } catch (_) {
+        return null;
+      } finally {
+        _asking.remove(path);
+      }
+    }();
+  }
+
   @override
   Widget build(BuildContext context) {
     final hue = (id.codeUnits.fold<int>(0, (a, b) => a * 31 + b) % 360).toDouble();
     final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     final initials = words.isEmpty ? '?' : (words.first[0] + (words.length > 1 ? words.last[0] : '')).toUpperCase();
-    return CircleAvatar(
-      radius: size / 2,
-      backgroundColor: HSLColor.fromAHSL(1, hue, 0.35, 0.82).toColor(),
-      foregroundColor: HSLColor.fromAHSL(1, hue, 0.45, 0.25).toColor(),
-      child: group ? Icon(Icons.groups_2_outlined, size: size * 0.5) : Text(initials, style: TextStyle(fontSize: size * 0.36, fontWeight: FontWeight.w600)),
+    Widget plain() => CircleAvatar(
+          radius: size / 2,
+          backgroundColor: HSLColor.fromAHSL(1, hue, 0.35, 0.82).toColor(),
+          foregroundColor: HSLColor.fromAHSL(1, hue, 0.45, 0.25).toColor(),
+          child: group ? Icon(Icons.groups_2_outlined, size: size * 0.5) : Text(initials, style: TextStyle(fontSize: size * 0.36, fontWeight: FontWeight.w600)),
+        );
+    final p = path;
+    if (p == null || p.isEmpty) return plain();
+    return FutureBuilder<String?>(
+      future: link(p),
+      builder: (_, s) => s.data == null
+          ? plain()
+          : CircleAvatar(radius: size / 2, backgroundImage: CachedNetworkImageProvider(s.data!, cacheKey: 'avatar:$p')),
     );
   }
 }

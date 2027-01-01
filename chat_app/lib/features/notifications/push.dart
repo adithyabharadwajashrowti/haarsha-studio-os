@@ -60,6 +60,7 @@ class PushService {
 
     FirebaseMessaging.onMessage.listen((m) {
       final conv = m.data['conversation_id'] as String?;
+      if (m.data['kind'] == 'call') return; // the open app rings by itself
       if (conv != null) {
         sync.syncConversations().catchError((_) {});
         sync.syncConversation(conv).catchError((_) => 0);
@@ -74,12 +75,19 @@ class PushService {
       );
     });
     FirebaseMessaging.onMessageOpenedApp.listen((m) {
-      final c = m.data['conversation_id'] as String?;
-      if (c != null) _taps.add(c);
+      final t = _tapOf(m.data);
+      if (t != null) _taps.add(t);
     });
     final initial = await FirebaseMessaging.instance.getInitialMessage();
-    final c = initial?.data['conversation_id'] as String?;
-    if (c != null) Future.microtask(() => _taps.add(c));
+    final t = initial == null ? null : _tapOf(initial.data);
+    if (t != null) Future.microtask(() => _taps.add(t));
+  }
+
+  static String? _tapOf(Map<String, dynamic> d) {
+    final c = d['conversation_id'] as String?;
+    if (c == null) return null;
+    if (d['kind'] == 'call' && d['call_id'] is String && (d['call_id'] as String).isNotEmpty) return 'call:${d['call_id']}:$c:${d['video'] == '1' ? 1 : 0}';
+    return c;
   }
 
   /// After sign-in: ask permission once and store this phone's token for the signed-in person.

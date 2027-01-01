@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/auth/auth_screens.dart';
+import '../features/calls/call_screen.dart';
 import '../features/chat/chat_screen.dart';
 import '../features/chat/drawings_screen.dart';
+import '../features/chat/forward_and_star.dart';
 import '../features/chat/site_checks_screen.dart';
 import '../features/chat/tickets_and_search.dart';
 import '../features/conversations/conversations_screen.dart';
@@ -36,6 +38,24 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/sign-in', builder: (_, __) => const SignInScreen()),
       GoRoute(path: '/invite', builder: (_, s) => InviteScreen(code: s.uri.queryParameters['code'])),
       GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
+      GoRoute(path: '/starred', builder: (_, __) => const StarredScreen()),
+      GoRoute(
+        path: '/call',
+        redirect: (_, s) => uuid.hasMatch(s.uri.queryParameters['c'] ?? '') ? null : '/',
+        builder: (_, s) {
+          final q = s.uri.queryParameters;
+          final id = q['id'];
+          return CallScreen(
+            callId: id != null && uuid.hasMatch(id) ? id : null,
+            conversationId: q['c']!,
+            video: q['v'] == '1',
+            title: q['t'] ?? '',
+            incoming: q['in'] == '1' && id != null,
+            join: q['join'] == '1' && id != null,
+            direct: q['d'] == '1',
+          );
+        },
+      ),
       GoRoute(path: '/new', builder: (_, __) => const NewChatScreen()),
       GoRoute(path: '/invite-someone', builder: (_, s) => InviteSomeoneScreen(conversationId: s.uri.queryParameters['c'])),
       GoRoute(

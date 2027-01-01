@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../features/calls/call_service.dart';
 import '../features/chat/message_repository.dart';
 import '../features/notifications/push.dart';
 import '../shared/supabase/client.dart';
@@ -22,6 +23,7 @@ class HaarshaChatApp extends ConsumerStatefulWidget {
 class _AppState extends ConsumerState<HaarshaChatApp> with WidgetsBindingObserver {
   StreamSubscription<AuthState>? _auth;
   StreamSubscription<String>? _taps;
+  StreamSubscription<IncomingCall>? _ring;
   Timer? _seen;
 
   @override
@@ -29,13 +31,41 @@ class _AppState extends ConsumerState<HaarshaChatApp> with WidgetsBindingObserve
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     final push = ref.read(pushProvider);
-    push.init().then((_) => _taps = push.taps.listen((c) => ref.read(routerProvider).go('/c/$c')));
+    push.init().then((_) => _taps = push.taps.listen(_openTap));
+    _ring = ref.read(callServiceProvider).incoming.listen((c) {
+      final calls = ref.read(callServiceProvider);
+      if (calls.activeCall != null) return; // already on a call
+      calls.activeCall = c.callId;
+      ref.read(routerProvider).push(callRoute(callId: c.callId, conv: c.conversationId, video: c.video, title: c.title, incoming: true, direct: c.title == c.from));
+    });
     _auth = ref.read(sbProvider).auth.onAuthStateChange.listen((s) {
       if (s.event == AuthChangeEvent.signedIn || (s.event == AuthChangeEvent.initialSession && s.session != null)) _onSignedIn();
+      if (s.event == AuthChangeEvent.signedOut) ref.read(callServiceProvider).stop();
     });
   }
 
+  /// A notification tap: a chat id, or call:<call id>:<chat id>:<1 if video> for a call.
+  Future<void> _openTap(String p) async {
+    final router = ref.read(routerProvider);
+    if (!p.startsWith('call:')) {
+      router.go('/c/$p');
+      return;
+    }
+    final parts = p.split(':');
+    if (parts.length < 4) return;
+    final calls = ref.read(callServiceProvider);
+    final call = await calls.call(parts[1]).catchError((_) => null);
+    if (call == null || call['ended_at'] != null || calls.activeCall != null) {
+      router.go('/c/${parts[2]}');
+      return;
+    }
+    calls.activeCall = parts[1];
+    router.go('/c/${parts[2]}');
+    router.push(callRoute(callId: parts[1], conv: parts[2], video: parts[3] == '1', incoming: true));
+  }
+
   Future<void> _onSignedIn() async {
+    ref.read(callServiceProvider).listen();
     final sync = ref.read(syncProvider);
     await sync.syncConversations().catchError((_) {});
     unawaited(ref.read(messageRepoProvider).markDeliveredAll());
@@ -67,6 +97,7 @@ class _AppState extends ConsumerState<HaarshaChatApp> with WidgetsBindingObserve
     WidgetsBinding.instance.removeObserver(this);
     _auth?.cancel();
     _taps?.cancel();
+    _ring?.cancel();
     _seen?.cancel();
     super.dispose();
   }
