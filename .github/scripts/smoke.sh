@@ -22,8 +22,8 @@ has 2-invite "Join with an invite" "the invite screen opens"
 adb shell input keyevent KEYCODE_BACK; sleep 3; shot 3-back
 has 3-back "Sign in" "back returns to sign-in"
 # a sign-in with an address that cannot exist (example.invalid): proves the app reaches Supabase; nothing is created
-tap 3-back "Email" && adb shell input text "smoke.test@example.invalid"
-tap 3-back "Password" && adb shell input text "not-a-real-password-1"
+tap 3-back "#edit1" && adb shell input text "smoke.test@example.invalid" || { echo "FAIL  the email box is on screen"; fail=1; }
+tap 3-back "#edit2" && adb shell input text "not-a-real-password-1" || { echo "FAIL  the password box is on screen"; fail=1; }
 sleep 1; shot 4-filled
 echo "screen before sign-in: $(grep -oE '(text|content-desc)="[^"]+"' $OUT/4-filled.xml | head -12 | tr "\n" " ")"
 adb shell input keyevent KEYCODE_ENTER   # the password box submits the sign-in
